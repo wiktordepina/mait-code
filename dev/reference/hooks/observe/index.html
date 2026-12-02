@@ -2816,7 +2816,7 @@ leading portion is dropped so the most recent content is kept.</p>
             </td>
             <td class="doc-returns-details">
               <div class="doc-md-description">
-                <p><code>metadata</code> contains <code>project</code> and <code>branch</code> derived from the</p>
+                <p><code>metadata</code> contains <code>cwd</code> and <code>branch</code>, taken from the</p>
               </div>
             </td>
           </tr>
@@ -2840,7 +2840,19 @@ leading portion is dropped so the most recent content is kept.</p>
             </td>
             <td class="doc-returns-details">
               <div class="doc-md-description">
-                <p>non-empty values encountered are used.</p>
+                <p>non-empty values encountered are used, and a default branch is</p>
+              </div>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td>
+                <span class="doc-returns-annotation">
+                    <code><span title="tuple">tuple</span>[<span title="list">list</span>[<span title="dict">dict</span>], <span title="int">int</span>, <span title="dict">dict</span>]</code>
+                </span>
+            </td>
+            <td class="doc-returns-details">
+              <div class="doc-md-description">
+                <p>reported as <code>None</code>.</p>
               </div>
             </td>
           </tr>

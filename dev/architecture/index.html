@@ -3654,7 +3654,7 @@ type is never a duplicate) using two complementary measures:</p>
 <tbody>
 <tr>
 <td><code>add</code></td>
-<td>title, --description?, --priority?, --project?, --epic?, --parent?, --from?</td>
+<td>title, --description? | --description-file?, --priority?, --project?, --epic?, --parent?, --from?</td>
 <td>Add a card to the backlog; <code>--epic</code> adds an epic instead, <code>--parent</code> puts the card in one (<code>none</code> to drop an inherited one), <code>--from N</code> records its origin and inherits N's epic</td>
 </tr>
 <tr>
@@ -3674,7 +3674,7 @@ type is never a duplicate) using two complementary measures:</p>
 </tr>
 <tr>
 <td><code>refine</code></td>
-<td>id, --description?, --acceptance?</td>
+<td>id, --description? | --description-file?, --acceptance? | --acceptance-file?</td>
 <td>Set description/acceptance and move to <code>refined</code></td>
 </tr>
 <tr>
@@ -3689,7 +3689,7 @@ type is never a duplicate) using two complementary measures:</p>
 </tr>
 <tr>
 <td><code>complete</code></td>
-<td>id, --summary?</td>
+<td>id, --summary? | --summary-file?</td>
 <td>Move to <code>done</code> with a completion summary</td>
 </tr>
 <tr>
@@ -3789,12 +3789,12 @@ type is never a duplicate) using two complementary measures:</p>
 </tr>
 <tr>
 <td><code>comment</code></td>
-<td>id, body, --author?</td>
+<td>id, body | --body-file, --author?</td>
 <td>Append a comment (author <code>me</code> or <code>claude</code>)</td>
 </tr>
 <tr>
 <td><code>edit</code></td>
-<td>id, --title?, --description?, --priority?, --acceptance?, --project?, --parent?</td>
+<td>id, --title?, --description? | --description-file?, --priority?, --acceptance? | --acceptance-file?, --project?, --parent?</td>
 <td>Edit card fields; <code>--parent none</code> takes the card out of its epic</td>
 </tr>
 <tr>

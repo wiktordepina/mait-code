@@ -1466,6 +1466,17 @@
   
 </li>
       
+        <li class="md-nav__item">
+  <a href="#mait_code.context.project_for_path" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        <code class="doc-symbol doc-symbol-toc doc-symbol-function"></code>&nbsp;project_for_path
+      
+    </span>
+  </a>
+  
+</li>
+      
     </ul>
   
 </nav>
@@ -2244,6 +2255,17 @@
   
 </li>
       
+        <li class="md-nav__item">
+  <a href="#mait_code.context.project_for_path" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        <code class="doc-symbol doc-symbol-toc doc-symbol-function"></code>&nbsp;project_for_path
+      
+    </span>
+  </a>
+  
+</li>
+      
     </ul>
   
 </nav>
@@ -2513,15 +2535,13 @@
 
 
 <a href="#mait_code.context.get_project" class="headerlink" title="Permanent link">&para;</a></h2>
-<div class="language-python doc-signature highlight"><pre><span></span><code><span id="__span-0-1"><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a><span class="nf">get_project</span><span class="p">()</span> <span class="o">-&gt;</span> <span class="n"><span title="str">str</span></span> <span class="o">|</span> <span class="kc">None</span>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span id="__span-0-1"><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a><span class="nf">get_project</span><span class="p">()</span> <span class="o">-&gt;</span> <span class="n"><span title="str">str</span></span>
 </span></code></pre></div>
 
     <div class="doc doc-contents first">
 
-        <p>Return the current project identifier (basename of git root or cwd).</p>
-<p>The raw slug is resolved through the project-alias map (see
-:func:<code>canonical_project</code>) so a renamed working directory maps back to its
-canonical project.</p>
+        <p>Return the current project identifier, resolved from the cwd.</p>
+<p>See :func:<code>project_for_path</code> for how a directory maps to a project.</p>
 
 
 <table>
@@ -2535,24 +2555,12 @@ canonical project.</p>
           <tr class="doc-section-item">
             <td>
                 <span class="doc-returns-annotation">
-                    <code><span title="str">str</span> | None</code>
+                    <code><span title="str">str</span></code>
                 </span>
             </td>
             <td class="doc-returns-details">
               <div class="doc-md-description">
-                <p>The canonical project identifier, or <code>None</code> only if cwd resolution</p>
-              </div>
-            </td>
-          </tr>
-          <tr class="doc-section-item">
-            <td>
-                <span class="doc-returns-annotation">
-                    <code><span title="str">str</span> | None</code>
-                </span>
-            </td>
-            <td class="doc-returns-details">
-              <div class="doc-md-description">
-                <p>fails (extremely unlikely).</p>
+                <p>The canonical project identifier.</p>
               </div>
             </td>
           </tr>
@@ -2681,6 +2689,96 @@ back to their raw slug.</p>
             <td class="doc-returns-details">
               <div class="doc-md-description">
                 <p>The munged slug.</p>
+              </div>
+            </td>
+          </tr>
+      </tbody>
+    </table>
+
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-function">
+
+
+<h2 id="mait_code.context.project_for_path" class="doc doc-heading">
+<code class="doc-symbol doc-symbol-heading doc-symbol-function"></code>            <span class="doc doc-object-name doc-function-name">project_for_path</span>
+
+
+<a href="#mait_code.context.project_for_path" class="headerlink" title="Permanent link">&para;</a></h2>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span id="__span-0-1"><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a><span class="nf">project_for_path</span><span class="p">(</span><span class="n">path</span><span class="p">:</span> <span class="n"><span title="str">str</span></span> <span class="o">|</span> <span class="n"><span title="pathlib.Path">Path</span></span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n"><span title="str">str</span></span>
+</span></code></pre></div>
+
+    <div class="doc doc-contents first">
+
+        <p>Return the project a directory belongs to.</p>
+<p>The project is the name of the repository the directory sits in, so a
+subdirectory and every linked worktree of a repository share one
+project. A worktree resolves to its main repository: the folder holding
+a hidden common dir (<code>.git</code>, or <code>.bare</code> in a bare-clone layout), or
+else a bare repository's name without its <code>.git</code> suffix. A submodule
+is its own project. A directory outside any
+repository is its own folder name.</p>
+<p>A path that no longer exists (a removed worktree, say) is resolved
+through its nearest existing ancestor, but only when that ancestor lies
+inside a repository; otherwise the path's own folder name is used.</p>
+<p>The result passes through the project-alias map (see
+:func:<code>canonical_project</code>), so a renamed working directory maps back to
+its canonical project.</p>
+<p>Known limits: a worktree of a <code>--separate-git-dir</code> repository resolves
+to the name of the git store's directory; a directory inside <code>.git/</code>
+resolves to its own folder name; and a removed repository nested in
+another (or in a home directory kept under git) resolves to the
+enclosing one.</p>
+
+
+<table>
+      <thead>
+        <tr>
+          <th><span class="doc-section-title">PARAMETER</span></th>
+          <th><span>DESCRIPTION</span></th>
+        </tr>
+      </thead>
+      <tbody>
+          <tr class="doc-section-item">
+            <td>
+                <code>path</code>
+            </td>
+            <td class="doc-param-details">
+              <div class="doc-md-description">
+                <p>The directory to resolve; need not exist.</p>
+              </div>
+              <p>
+                  <span class="doc-param-annotation">
+                    <b>TYPE:</b>
+                      <code><span title="str">str</span> | <span title="pathlib.Path">Path</span></code>
+                  </span>
+              </p>
+            </td>
+          </tr>
+      </tbody>
+    </table>
+
+
+<table>
+      <thead>
+        <tr>
+          <th><span class="doc-section-title">RETURNS</span></th>
+          <th><span>DESCRIPTION</span></th>
+        </tr>
+      </thead>
+      <tbody>
+          <tr class="doc-section-item">
+            <td>
+                <span class="doc-returns-annotation">
+                    <code><span title="str">str</span></code>
+                </span>
+            </td>
+            <td class="doc-returns-details">
+              <div class="doc-md-description">
+                <p>The canonical project identifier.</p>
               </div>
             </td>
           </tr>
