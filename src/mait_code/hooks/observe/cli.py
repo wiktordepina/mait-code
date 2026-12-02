@@ -15,7 +15,7 @@ from pathlib import Path
 from mait_code.hooks.observe.cursor import get_cursor, record_failure, set_cursor
 from mait_code.hooks.observe.extractor import extract_observations
 from mait_code.hooks.observe.storage import record_extraction
-from mait_code.context import munge_path
+from mait_code.context import munge_path, project_for_path
 from mait_code.hooks.observe.transcript import format_for_extraction, read_new_lines
 from mait_code.logging import log_invocation, setup_logging
 
@@ -156,7 +156,8 @@ def _run():
         set_cursor(transcript_path, new_offset)
         return
 
-    project = metadata.get("project")
+    cwd = metadata.get("cwd")
+    project = project_for_path(cwd) if cwd else None
     branch = metadata.get("branch")
 
     extraction = extract_observations(conversation_text, project=project, branch=branch)

@@ -16,3 +16,5 @@
 ::: mait_code.context.load_project_aliases
 
 ::: mait_code.context.munge_path
+
+::: mait_code.context.project_for_path

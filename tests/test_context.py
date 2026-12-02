@@ -15,6 +15,7 @@ from mait_code.context import (
     get_project,
     load_project_aliases,
     munge_path,
+    project_for_path,
 )
 
 
@@ -35,25 +36,115 @@ def _mock_run(returncode=0, stdout="", side_effect=None):
     return patch("mait_code.context.subprocess.run", return_value=result)
 
 
+def _git(*args, cwd):
+    """Run git in ``cwd`` with a throwaway identity; fail the test on error."""
+    subprocess.run(
+        ["git", "-c", "user.name=t", "-c", "user.email=t@example.com", *args],
+        cwd=cwd,
+        check=True,
+        capture_output=True,
+    )
+
+
+@pytest.fixture
+def repo(tmp_path):
+    """A real repository named ``main-repo`` with one commit."""
+    path = tmp_path / "main-repo"
+    path.mkdir()
+    _git("init", "-q", cwd=path)
+    _git("commit", "-q", "--allow-empty", "-m", "init", cwd=path)
+    return path
+
+
+class TestProjectForPath:
+    def test_main_checkout(self, repo):
+        assert project_for_path(repo) == "main-repo"
+
+    def test_subdirectory(self, repo):
+        sub = repo / "src" / "pkg"
+        sub.mkdir(parents=True)
+        assert project_for_path(sub) == "main-repo"
+
+    def test_linked_worktree_resolves_to_main_repo(self, repo):
+        wt = repo / ".claude" / "worktrees" / "card-493"
+        _git("worktree", "add", "-q", str(wt), cwd=repo)
+        assert project_for_path(wt) == "main-repo"
+
+    def test_subdirectory_of_linked_worktree(self, repo, tmp_path):
+        wt = tmp_path / "elsewhere"
+        _git("worktree", "add", "-q", str(wt), cwd=repo)
+        sub = wt / "docs"
+        sub.mkdir()
+        assert project_for_path(sub) == "main-repo"
+
+    def test_worktree_of_bare_repo_drops_git_suffix(self, repo, tmp_path):
+        bare = tmp_path / "store.git"
+        _git("clone", "-q", "--bare", str(repo), str(bare), cwd=tmp_path)
+        wt = tmp_path / "bare-wt"
+        _git("worktree", "add", "-q", str(wt), cwd=bare)
+        assert project_for_path(wt) == "store"
+
+    def test_submodule_is_its_own_project(self, repo, tmp_path):
+        inner = tmp_path / "inner-repo"
+        inner.mkdir()
+        _git("init", "-q", cwd=inner)
+        _git("commit", "-q", "--allow-empty", "-m", "init", cwd=inner)
+        _git(
+            "-c", "protocol.file.allow=always",
+            "submodule", "add", "-q", str(inner), "vendor/inner",
+            cwd=repo,
+        )  # fmt: skip
+        assert project_for_path(repo / "vendor" / "inner") == "inner"
+
+    def test_outside_a_repository_is_the_folder_name(self, tmp_path):
+        plain = tmp_path / "plain-dir"
+        plain.mkdir()
+        assert project_for_path(plain) == "plain-dir"
+
+    def test_removed_worktree_resolves_through_existing_ancestor(self, repo):
+        gone = repo / ".claude" / "worktrees" / "removed"
+        assert not gone.exists()
+        assert project_for_path(gone) == "main-repo"
+
+    def test_missing_path_outside_a_repository_keeps_its_name(self, tmp_path):
+        assert project_for_path(tmp_path / "never" / "my-app") == "my-app"
+
+    def test_aliases_apply(self, repo, tmp_path):
+        (tmp_path / "project-aliases.json").write_text('{"main-repo": "canonical"}')
+        assert project_for_path(repo) == "canonical"
+
+    def test_retries_plain_toplevel_when_path_format_is_refused(self, tmp_path):
+        refused = subprocess.CompletedProcess(args=[], returncode=129, stdout="")
+        plain = subprocess.CompletedProcess(
+            args=[], returncode=0, stdout="/home/user/GIT/old-git-repo\n"
+        )
+        with patch(
+            "mait_code.context.subprocess.run", side_effect=[refused, plain]
+        ) as mock_run:
+            assert project_for_path(tmp_path) == "old-git-repo"
+        assert mock_run.call_args[0][0][-1] == "--show-toplevel"
+
+    def test_missing_git_falls_back_to_folder_name(self, tmp_path):
+        with _mock_run(side_effect=FileNotFoundError):
+            assert project_for_path(tmp_path) == tmp_path.name
+
+    def test_timeout_falls_back_to_folder_name(self, tmp_path):
+        timeout = subprocess.TimeoutExpired(cmd="git", timeout=5)
+        with _mock_run(side_effect=timeout) as mock_run:
+            assert project_for_path(tmp_path) == tmp_path.name
+        mock_run.assert_called_once()
+
+
 class TestGetProject:
-    def test_returns_git_root_basename(self):
-        with _mock_run(returncode=0, stdout="/home/user/GIT/my-project\n"):
-            assert get_project() == "my-project"
+    def test_resolves_the_cwd(self, repo, monkeypatch):
+        wt = repo / ".claude" / "worktrees" / "w"
+        _git("worktree", "add", "-q", str(wt), cwd=repo)
+        monkeypatch.chdir(wt)
+        assert get_project() == "main-repo"
 
     def test_falls_back_to_cwd_on_non_git(self):
         with _mock_run(returncode=128, stdout=""):
-            result = get_project()
-            assert result == Path.cwd().name
-
-    def test_falls_back_on_timeout(self):
-        with _mock_run(side_effect=subprocess.TimeoutExpired(cmd="git", timeout=5)):
-            result = get_project()
-            assert result == Path.cwd().name
-
-    def test_falls_back_on_missing_git(self):
-        with _mock_run(side_effect=FileNotFoundError):
-            result = get_project()
-            assert result == Path.cwd().name
+            assert get_project() == Path.cwd().name
 
 
 class TestGetBranch:
@@ -129,8 +220,11 @@ class TestProjectAliases:
 
     def test_get_project_canonicalises(self, tmp_path):
         (tmp_path / "project-aliases.json").write_text(self.ALIASES)
-        with _mock_run(returncode=0, stdout="/home/user/projects/h-cc-bridge\n"):
-            assert get_project() == "hermes-cc-bridge"
+        with _mock_run(returncode=128, stdout=""):
+            with patch(
+                "mait_code.context.Path.cwd", return_value=Path("/x/h-cc-bridge")
+            ):
+                assert get_project() == "hermes-cc-bridge"
 
 
 class TestMungePath:
@@ -152,5 +246,5 @@ class TestGitTimeoutSetting:
             mock_run.return_value = subprocess.CompletedProcess(
                 args=[], returncode=0, stdout="/x/proj\n"
             )
-            get_project()
+            project_for_path("/x")
             assert mock_run.call_args[1]["timeout"] == 7

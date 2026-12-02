@@ -1,7 +1,6 @@
 """JSONL transcript parsing and message formatting for extraction."""
 
 import json
-from pathlib import Path
 
 from mait_code.context import DEFAULT_BRANCHES
 
@@ -20,9 +19,10 @@ def read_new_lines(
 
     Returns:
         A tuple ``(filtered_messages, new_byte_offset, metadata)``.
-        ``metadata`` contains ``project`` and ``branch`` derived from the
+        ``metadata`` contains ``cwd`` and ``branch``, taken from the
         transcript entries' ``cwd`` and ``gitBranch`` fields; the last
-        non-empty values encountered are used.
+        non-empty values encountered are used, and a default branch is
+        reported as ``None``.
     """
     with open(transcript_path, "rb") as f:
         f.seek(byte_offset)
@@ -77,14 +77,12 @@ def read_new_lines(
 
         messages.append(entry)
 
-    # Derive project name from cwd (basename of git root / working dir)
-    project = Path(last_cwd).name if last_cwd else None
     # Treat default branches as None (project-scoped, not branch-scoped)
     branch = (
         last_branch if last_branch and last_branch not in DEFAULT_BRANCHES else None
     )
 
-    metadata = {"project": project, "branch": branch}
+    metadata = {"cwd": last_cwd, "branch": branch}
     return messages, new_offset, metadata
 
 

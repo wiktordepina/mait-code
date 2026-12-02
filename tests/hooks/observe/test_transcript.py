@@ -21,7 +21,7 @@ def test_read_new_lines_from_start(sample_transcript: Path):
     # Line 5: user (text) -> kept
     assert len(messages) == 4
     assert offset > 0
-    assert metadata["project"] == "my-app"
+    assert metadata["cwd"] == "/Users/someone/projects/my-app"
     assert metadata["branch"] == "feature/dark-mode"
 
 
@@ -69,12 +69,12 @@ def test_filters_system_and_progress(tmp_path: Path):
     assert len(messages) == 1
     assert messages[0]["type"] == "user"
     # No cwd/gitBranch in these entries
-    assert metadata["project"] is None
+    assert metadata["cwd"] is None
     assert metadata["branch"] is None
 
 
 def test_metadata_from_cwd_and_branch(tmp_path: Path):
-    """Extracts project and branch from transcript cwd/gitBranch fields."""
+    """Reports the transcript's cwd and gitBranch fields."""
     path = tmp_path / "test.jsonl"
     lines = [
         {
@@ -89,7 +89,7 @@ def test_metadata_from_cwd_and_branch(tmp_path: Path):
             f.write(json.dumps(line) + "\n")
 
     _, _, metadata = read_new_lines(str(path), 0)
-    assert metadata["project"] == "mait-code"
+    assert metadata["cwd"] == "/Users/wiktor.depina/projects/mait-code"
     assert metadata["branch"] == "feature/memory"
 
 
@@ -109,7 +109,7 @@ def test_metadata_default_branch_becomes_none(tmp_path: Path):
             f.write(json.dumps(line) + "\n")
 
     _, _, metadata = read_new_lines(str(path), 0)
-    assert metadata["project"] == "app"
+    assert metadata["cwd"] == "/Users/someone/projects/app"
     assert metadata["branch"] is None
 
 
@@ -135,7 +135,7 @@ def test_metadata_uses_last_entry(tmp_path: Path):
             f.write(json.dumps(line) + "\n")
 
     _, _, metadata = read_new_lines(str(path), 0)
-    assert metadata["project"] == "beta"
+    assert metadata["cwd"] == "/home/dev/projects/beta"
     assert metadata["branch"] == "new-branch"
 
 
