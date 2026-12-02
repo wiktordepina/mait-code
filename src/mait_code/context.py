@@ -68,9 +68,10 @@ def project_for_path(path: str | Path) -> str:
 
     The project is the name of the repository the directory sits in, so a
     subdirectory and every linked worktree of a repository share one
-    project. A worktree resolves to its main repository: the parent of a
-    ``.git`` common dir, or a bare repository's name without its ``.git``
-    suffix. A submodule is its own project. A directory outside any
+    project. A worktree resolves to its main repository: the folder holding
+    a hidden common dir (``.git``, or ``.bare`` in a bare-clone layout), or
+    else a bare repository's name without its ``.git`` suffix. A submodule
+    is its own project. A directory outside any
     repository is its own folder name.
 
     A path that no longer exists (a removed worktree, say) is resolved
@@ -82,8 +83,10 @@ def project_for_path(path: str | Path) -> str:
     its canonical project.
 
     Known limits: a worktree of a ``--separate-git-dir`` repository resolves
-    to the name of the git store's directory, and a directory inside
-    ``.git/`` resolves to its own folder name.
+    to the name of the git store's directory; a directory inside ``.git/``
+    resolves to its own folder name; and a removed repository nested in
+    another (or in a home directory kept under git) resolves to the
+    enclosing one.
 
     Args:
         path: The directory to resolve; need not exist.
@@ -102,41 +105,44 @@ def project_for_path(path: str | Path) -> str:
 def _repository_name(directory: Path) -> str | None:
     """Name of the repository ``directory`` sits in, or ``None`` outside one."""
     try:
-        lines = _rev_parse(
+        result = _rev_parse(
             directory,
             "--path-format=absolute",
             "--show-toplevel",
             "--git-dir",
             "--git-common-dir",
         )
-        if lines is not None and len(lines) == 3:
+        if result.returncode != 0:
+            return None
+        lines = result.stdout.splitlines()
+        if len(lines) == 3:
             toplevel, git_dir, common_dir = (Path(line) for line in lines)
             if git_dir == common_dir:
                 return toplevel.name
-            if common_dir.name == ".git":
+            # a hidden store (.git, or the .bare of a bare-clone layout) is
+            # named after the folder that holds it
+            if common_dir.name.startswith("."):
                 return common_dir.parent.name
             return common_dir.name.removesuffix(".git")
-        # git before 2.31 rejects --path-format; the plain toplevel still
-        # names every repository but a linked worktree correctly.
-        lines = _rev_parse(directory, "--show-toplevel")
-        if lines:
-            return Path(lines[0]).name
+        # git before 2.31 does not know --path-format and echoes it back as an
+        # extra line; the plain toplevel still names every repository but a
+        # linked worktree correctly
+        result = _rev_parse(directory, "--show-toplevel")
+        if result.returncode == 0 and result.stdout.strip():
+            return Path(result.stdout.splitlines()[0]).name
     except (FileNotFoundError, subprocess.TimeoutExpired):
         pass
     return None
 
 
-def _rev_parse(directory: Path, *args: str) -> list[str] | None:
-    """Output lines of ``git rev-parse`` in ``directory``, or ``None`` on failure."""
-    result = subprocess.run(
+def _rev_parse(directory: Path, *args: str) -> subprocess.CompletedProcess[str]:
+    """Run ``git rev-parse`` in ``directory``."""
+    return subprocess.run(
         ["git", "-C", str(directory), "rev-parse", *args],
         capture_output=True,
         text=True,
         timeout=get_int("git-timeout"),
     )
-    if result.returncode != 0:
-        return None
-    return result.stdout.splitlines()
 
 
 def get_branch() -> str | None:

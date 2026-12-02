@@ -84,6 +84,17 @@ class TestProjectForPath:
         _git("worktree", "add", "-q", str(wt), cwd=bare)
         assert project_for_path(wt) == "store"
 
+    def test_bare_clone_layout_resolves_to_the_holding_folder(self, repo, tmp_path):
+        # proj/.bare holds the store, proj/.git points at it, worktrees sit
+        # beside it; each project keeps its own name
+        for name in ("alpha", "beta"):
+            proj = tmp_path / name
+            proj.mkdir()
+            _git("clone", "-q", "--bare", str(repo), str(proj / ".bare"), cwd=tmp_path)
+            (proj / ".git").write_text("gitdir: ./.bare\n")
+            _git("worktree", "add", "-q", str(proj / "main"), cwd=proj)
+            assert project_for_path(proj / "main") == name
+
     def test_submodule_is_its_own_project(self, repo, tmp_path):
         inner = tmp_path / "inner-repo"
         inner.mkdir()
@@ -113,16 +124,26 @@ class TestProjectForPath:
         (tmp_path / "project-aliases.json").write_text('{"main-repo": "canonical"}')
         assert project_for_path(repo) == "canonical"
 
-    def test_retries_plain_toplevel_when_path_format_is_refused(self, tmp_path):
-        refused = subprocess.CompletedProcess(args=[], returncode=129, stdout="")
+    def test_retries_plain_toplevel_when_path_format_is_echoed(self, tmp_path):
+        # git before 2.31 echoes an unknown option back and still exits 0
+        echoed = subprocess.CompletedProcess(
+            args=[],
+            returncode=0,
+            stdout="--path-format=absolute\n/home/user/GIT/old-git-repo\n.git\n.git\n",
+        )
         plain = subprocess.CompletedProcess(
             args=[], returncode=0, stdout="/home/user/GIT/old-git-repo\n"
         )
         with patch(
-            "mait_code.context.subprocess.run", side_effect=[refused, plain]
+            "mait_code.context.subprocess.run", side_effect=[echoed, plain]
         ) as mock_run:
             assert project_for_path(tmp_path) == "old-git-repo"
         assert mock_run.call_args[0][0][-1] == "--show-toplevel"
+
+    def test_outside_a_repository_runs_git_once(self, tmp_path):
+        with _mock_run(returncode=128, stdout="") as mock_run:
+            assert project_for_path(tmp_path) == tmp_path.name
+        mock_run.assert_called_once()
 
     def test_missing_git_falls_back_to_folder_name(self, tmp_path):
         with _mock_run(side_effect=FileNotFoundError):
