@@ -229,7 +229,7 @@ Memories are scoped so that branch-local context (e.g. "we're spiking foo on thi
 
 At write time the default is: `branch` if both project and branch are detected, `project` if only project is detected, otherwise `global`. Override with `--scope`. At query time, the CLI filters to the current context by default; pass `--scope all` to disable filtering, or `--project`/`--branch` to override the auto-detection.
 
-The project is the basename of the git root (or working directory). If you rename a working directory, its slug changes and memories split across two names. A **project-alias map** keeps them unified: create `project-aliases.json` in the data directory mapping old slugs to canonical ones, e.g. `{"h-cc-bridge": "hermes-cc-bridge"}`. New writes are canonicalised automatically; run `mc-tool-memory canonicalize-projects` once to rewrite existing rows under the old slug.
+The project is the name of the git repository the working directory sits in, so every subdirectory and every linked worktree of a repository shares one project: a worktree resolves to its main repository (a bare repository's name loses its `.git` suffix), while a submodule is its own project. Outside a repository the project is the working directory's own name. Observations resolve the project from the transcript's working directory the same way; if that directory has since been removed (a deleted worktree), the nearest surviving parent decides, as long as it lies inside a repository. If you rename a working directory, its slug changes and memories split across two names. A **project-alias map** keeps them unified: create `project-aliases.json` in the data directory mapping old slugs to canonical ones, e.g. `{"h-cc-bridge": "hermes-cc-bridge"}`. New writes are canonicalised automatically; run `mc-tool-memory canonicalize-projects` once to rewrite existing rows under the old slug.
 
 ### Keyword search (FTS5)
 
@@ -549,6 +549,8 @@ non-alphanumeric character replaced by `-` (`/home/w/mait-code` →
 is indistinguishable from a path separator — so the memory
 browser's native view recovers readable project names best-effort, by
 checking which candidate paths actually exist on disk.
+
+As of Claude Code 2.1.63, native auto memory is shared across a repository's linked worktrees: Claude Code keys it on the main repository, not the worktree's own path. That matches how mait-code resolves a worktree's project for its own stores.
 
 Both layers are visible from one surface: the [memory
 browser](#memory-browser-mait-code-memory)'s native view (`n`) lists every

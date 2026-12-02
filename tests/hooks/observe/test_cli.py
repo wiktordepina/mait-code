@@ -3,6 +3,7 @@
 import io
 import json
 import logging
+import subprocess
 import sys
 import time
 from pathlib import Path
@@ -335,6 +336,45 @@ class TestMain:
             observe_cli.main()
         assert exc.value.code == 0
         assert "boom" in caplog.text
+
+
+class TestRunProject:
+    """_run resolves the project from the transcript's cwd."""
+
+    def _extracted_project(self, data_dir: Path, monkeypatch, cwd):
+        tpath = data_dir / "transcript.jsonl"
+        tpath.touch()
+        monkeypatch.setattr(
+            sys, "argv", ["mc-hook-observe", "--trigger", "session-end"]
+        )
+        with (
+            patch.object(
+                observe_cli, "_read_event", return_value={"transcript_path": str(tpath)}
+            ),
+            patch.object(
+                observe_cli,
+                "read_new_lines",
+                return_value=(["m"], 10, {"cwd": cwd, "branch": None}),
+            ),
+            patch.object(observe_cli, "format_for_extraction", return_value="text"),
+            patch.object(
+                observe_cli, "extract_observations", return_value={}
+            ) as mock_extract,
+        ):
+            observe_cli._run()
+        return mock_extract.call_args.kwargs["project"]
+
+    def test_removed_worktree_tags_the_main_repository(
+        self, data_dir: Path, tmp_path: Path, monkeypatch
+    ):
+        repo = tmp_path / "main-repo"
+        repo.mkdir()
+        subprocess.run(["git", "init", "-q"], cwd=repo, check=True)
+        gone = repo / ".claude" / "worktrees" / "card-493"
+        assert self._extracted_project(data_dir, monkeypatch, str(gone)) == "main-repo"
+
+    def test_no_cwd_means_no_project(self, data_dir: Path, monkeypatch):
+        assert self._extracted_project(data_dir, monkeypatch, None) is None
 
 
 class TestRunNoTranscript:

@@ -19,6 +19,7 @@ __all__ = [
     "get_project",
     "load_project_aliases",
     "munge_path",
+    "project_for_path",
 ]
 
 # Branches that are considered "default" - work on these is project-scoped, not branch-scoped.
@@ -51,29 +52,97 @@ def munge_path(path: str) -> str:
     return _NON_ALNUM.sub("-", path)
 
 
-def get_project() -> str | None:
-    """Return the current project identifier (basename of git root or cwd).
+def get_project() -> str:
+    """Return the current project identifier, resolved from the cwd.
 
-    The raw slug is resolved through the project-alias map (see
-    :func:`canonical_project`) so a renamed working directory maps back to its
-    canonical project.
+    See :func:`project_for_path` for how a directory maps to a project.
 
     Returns:
-        The canonical project identifier, or ``None`` only if cwd resolution
-        fails (extremely unlikely).
+        The canonical project identifier.
     """
+    return project_for_path(Path.cwd())
+
+
+def project_for_path(path: str | Path) -> str:
+    """Return the project a directory belongs to.
+
+    The project is the name of the repository the directory sits in, so a
+    subdirectory and every linked worktree of a repository share one
+    project. A worktree resolves to its main repository: the folder holding
+    a hidden common dir (``.git``, or ``.bare`` in a bare-clone layout), or
+    else a bare repository's name without its ``.git`` suffix. A submodule
+    is its own project. A directory outside any
+    repository is its own folder name.
+
+    A path that no longer exists (a removed worktree, say) is resolved
+    through its nearest existing ancestor, but only when that ancestor lies
+    inside a repository; otherwise the path's own folder name is used.
+
+    The result passes through the project-alias map (see
+    :func:`canonical_project`), so a renamed working directory maps back to
+    its canonical project.
+
+    Known limits: a worktree of a ``--separate-git-dir`` repository resolves
+    to the name of the git store's directory; a directory inside ``.git/``
+    resolves to its own folder name; and a removed repository nested in
+    another (or in a home directory kept under git) resolves to the
+    enclosing one.
+
+    Args:
+        path: The directory to resolve; need not exist.
+
+    Returns:
+        The canonical project identifier.
+    """
+    path = Path(path)
+    probe = path
+    while not probe.is_dir() and probe.parent != probe:
+        probe = probe.parent
+    raw = _repository_name(probe) or path.name
+    return load_project_aliases().get(raw, raw)
+
+
+def _repository_name(directory: Path) -> str | None:
+    """Name of the repository ``directory`` sits in, or ``None`` outside one."""
     try:
-        result = subprocess.run(
-            ["git", "rev-parse", "--show-toplevel"],
-            capture_output=True,
-            text=True,
-            timeout=get_int("git-timeout"),
+        result = _rev_parse(
+            directory,
+            "--path-format=absolute",
+            "--show-toplevel",
+            "--git-dir",
+            "--git-common-dir",
         )
-        if result.returncode == 0:
-            return canonical_project(Path(result.stdout.strip()).name)
+        if result.returncode != 0:
+            return None
+        lines = result.stdout.splitlines()
+        if len(lines) == 3:
+            toplevel, git_dir, common_dir = (Path(line) for line in lines)
+            if git_dir == common_dir:
+                return toplevel.name
+            # a hidden store (.git, or the .bare of a bare-clone layout) is
+            # named after the folder that holds it
+            if common_dir.name.startswith("."):
+                return common_dir.parent.name
+            return common_dir.name.removesuffix(".git")
+        # git before 2.31 does not know --path-format and echoes it back as an
+        # extra line; the plain toplevel still names every repository but a
+        # linked worktree correctly
+        result = _rev_parse(directory, "--show-toplevel")
+        if result.returncode == 0 and result.stdout.strip():
+            return Path(result.stdout.splitlines()[0]).name
     except (FileNotFoundError, subprocess.TimeoutExpired):
         pass
-    return canonical_project(Path.cwd().name)
+    return None
+
+
+def _rev_parse(directory: Path, *args: str) -> subprocess.CompletedProcess[str]:
+    """Run ``git rev-parse`` in ``directory``."""
+    return subprocess.run(
+        ["git", "-C", str(directory), "rev-parse", *args],
+        capture_output=True,
+        text=True,
+        timeout=get_int("git-timeout"),
+    )
 
 
 def get_branch() -> str | None:
