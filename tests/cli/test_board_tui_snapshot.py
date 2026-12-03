@@ -347,6 +347,30 @@ def test_detail_snapshot(snap_compare, tmp_path: Path) -> None:
     )
 
 
+def test_detail_autonomy_snapshot(snap_compare, tmp_path: Path) -> None:
+    """Lock the meta line with an autonomy level set: it reads
+    ``autonomy: auto`` after the priority chip."""
+    db_path = tmp_path / "board.db"
+    _seed_detail(db_path)
+    conn = get_connection(db_path)
+    try:
+        (cid,) = conn.execute("SELECT id FROM cards").fetchone()
+        service.edit_card(conn, cid, autonomy="auto")
+    finally:
+        conn.close()
+
+    async def run_before(pilot) -> None:
+        pilot.app._focus_status("refined")
+        await pilot.press("enter")
+        await pilot.pause()
+
+    assert snap_compare(
+        BoardApp(db_path=db_path),
+        run_before=run_before,
+        terminal_size=(120, 40),
+    )
+
+
 def test_detail_snapshot_bubblegum(snap_compare, tmp_path: Path) -> None:
     """Lock the card screen under the mait-bubblegum theme.
 

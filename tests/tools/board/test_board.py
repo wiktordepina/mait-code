@@ -15,7 +15,7 @@ from mait_code.tools.board.columns import (
     IN_PROGRESS,
     REFINED,
 )
-from mait_code.tools.board.migrate import ensure_schema
+from mait_code.tools.board.migrate import MIGRATIONS, ensure_schema
 
 from tests.tools.board.conftest import TEST_PROJECT
 
@@ -39,8 +39,8 @@ def test_ensure_schema_idempotent(board_db: sqlite3.Connection):
     ensure_schema(board_db)
     ensure_schema(board_db)
     versions = board_db.execute("SELECT version FROM schema_version").fetchall()
-    assert len(versions) == 7
-    assert versions[-1][0] == 7
+    assert len(versions) == 8
+    assert versions[-1][0] == 8
 
 
 def test_migration_blocked_becomes_refined_with_tag(tmp_path):
@@ -141,6 +141,8 @@ def test_cards_columns(board_db: sqlite3.Connection):
         "created_by",
         "kind",
         "parent_id",
+        "autonomy",
+        "content_updated_at",
     ]
 
 
@@ -207,6 +209,7 @@ def _ns(**kwargs):
     kwargs.setdefault("parent", None)
     kwargs.setdefault("origin", None)
     kwargs.setdefault("ready", False)
+    kwargs.setdefault("autonomy", None)
     return argparse.Namespace(**kwargs)
 
 
@@ -1386,7 +1389,10 @@ def test_migration_6_keeps_every_v5_row(tmp_path, monkeypatch):
     assert conn.execute("SELECT kind, parent_id FROM cards").fetchall() == [
         ("card", None)
     ]
-    assert conn.execute("SELECT MAX(version) FROM schema_version").fetchone()[0] == 7
+    assert (
+        conn.execute("SELECT MAX(version) FROM schema_version").fetchone()[0]
+        == MIGRATIONS[-1][0]
+    )
     conn.close()
 
 
@@ -1466,8 +1472,10 @@ def test_failed_migration_rolls_back_and_records_nothing(tmp_path, monkeypatch):
         assert not conn.execute(
             "SELECT 1 FROM sqlite_master WHERE name = 'half_done'"
         ).fetchone()
+        # MIGRATIONS[-1] is the patched-in failure; the last real one stands.
         assert (
-            conn.execute("SELECT MAX(version) FROM schema_version").fetchone()[0] == 7
+            conn.execute("SELECT MAX(version) FROM schema_version").fetchone()[0]
+            == migrate.MIGRATIONS[-2][0]
         )
     finally:
         conn.close()

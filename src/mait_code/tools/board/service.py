@@ -30,6 +30,7 @@ from datetime import datetime, timedelta, timezone
 
 from mait_code.tools.board.columns import (
     ARCHIVED,
+    AUTONOMY_LEVELS,
     BACKLOG,
     BLOCKED_TAG,
     BLOCKS,
@@ -111,7 +112,7 @@ _PRIORITY_ORDER = "CASE priority WHEN 'high' THEN 0 WHEN 'medium' THEN 1 ELSE 2 
 _CARD_COLS = (
     "id, project, title, description, acceptance_criteria, status, priority, "
     "completion_summary, created_at, updated_at, completed_at, created_by, "
-    "kind, parent_id"
+    "kind, parent_id, autonomy, content_updated_at"
 )
 _CARD_KEYS = (
     "id",
@@ -128,8 +129,13 @@ _CARD_KEYS = (
     "created_by",
     "kind",
     "parent_id",
+    "autonomy",
+    "content_updated_at",
 )
 #: Indices into a ``_CARD_COLS`` row.
+_TITLE = 2
+_DESCRIPTION = 3
+_ACCEPTANCE = 4
 _STATUS = 5
 _KIND = 12
 _PARENT = 13
@@ -228,6 +234,29 @@ class _Unchanged(enum.Enum):
 
 def _now() -> str:
     return datetime.now(timezone.utc).isoformat()
+
+
+def _check_autonomy(autonomy: str | None) -> None:
+    if autonomy is not None and autonomy not in AUTONOMY_LEVELS:
+        raise ValueError(
+            f"autonomy must be one of {', '.join(AUTONOMY_LEVELS)}, not {autonomy!r}"
+        )
+
+
+def _content_changed(row: Sequence, fields: dict) -> bool:
+    """Whether *fields* change the title, description or acceptance of *row*.
+
+    Compares values, not keys: the TUI saves every field on each edit, so a
+    key being present doesn't mean its text changed.
+    """
+    return any(
+        key in fields and fields[key] != row[index]
+        for key, index in (
+            ("title", _TITLE),
+            ("description", _DESCRIPTION),
+            ("acceptance_criteria", _ACCEPTANCE),
+        )
+    )
 
 
 def _escape_like(text: str) -> str:
@@ -1382,18 +1411,31 @@ def refine_card(
     *,
     description: str | None = None,
     acceptance: str | None = None,
+    autonomy: str | None | _Unchanged = _Unchanged.KEEP,
 ) -> None:
     """Move a card to ``refined``, optionally setting description/acceptance.
 
+    *autonomy* sets the card's autonomy level, or clears it with ``None``;
+    leave it out to keep the current one. A changed description or
+    acceptance stamps ``content_updated_at``, as a title change does in
+    :func:`edit_card`.
+
     Keeps the card's session bindings: a session may refine the card it is
-    working on. Raises :class:`CardNotFound` if the id is unknown.
+    working on. Raises :class:`CardNotFound` if the id is unknown and
+    :class:`ValueError` for an unknown autonomy level.
     """
-    fields: dict[str, str] = {"status": REFINED, "updated_at": _now()}
+    now = _now()
+    fields: dict[str, str | None] = {"status": REFINED, "updated_at": now}
     if description is not None:
         fields["description"] = description
     if acceptance is not None:
         fields["acceptance_criteria"] = acceptance
-    _require_row(conn, card_id)
+    if autonomy is not _Unchanged.KEEP:
+        _check_autonomy(autonomy)
+        fields["autonomy"] = autonomy
+    row = _require_row(conn, card_id)
+    if _content_changed(row, fields):
+        fields["content_updated_at"] = now
     cols = ", ".join(f"{key} = ?" for key in fields)
     conn.execute(f"UPDATE cards SET {cols} WHERE id = ?", (*fields.values(), card_id))
     conn.commit()
@@ -1499,13 +1541,15 @@ def edit_card(
     card_id: int,
     *,
     parent_id: int | None | _Unchanged = _Unchanged.KEEP,
-    **fields: str,
+    **fields: str | None,
 ) -> None:
     """Update arbitrary card columns, bumping ``updated_at``.
 
     Pass column names as keyword arguments (e.g. ``title=..``,
-    ``acceptance_criteria=..``). *parent_id* moves the card into that epic,
-    or out of any with ``None``; leave it out to keep the current one. Every
+    ``acceptance_criteria=..``); ``autonomy=None`` clears the autonomy level.
+    A changed title, description or acceptance stamps ``content_updated_at``.
+    *parent_id* moves the card into that epic, or out of any with ``None``;
+    leave it out to keep the current one. Every
     change is checked first and written in one transaction, so a refused
     field leaves the card exactly as it was - the parent included.
 
@@ -1513,13 +1557,15 @@ def edit_card(
     :class:`CardNotFound` if the id (or *parent_id*) is unknown and
     :class:`RelationError` for ``kind``, a *parent_id* that breaks the rules
     of :func:`set_parent`, or a ``project`` that would move a card to
-    :data:`EPIC_PROJECT` or an epic off it; a no-op (no fields) is the
-    caller's concern.
+    :data:`EPIC_PROJECT` or an epic off it, and :class:`ValueError` for an
+    unknown autonomy level; a no-op (no fields) is the caller's concern.
     """
     with _write_lock(conn):
         row = _require_row(conn, card_id)
         if "kind" in fields:
             raise RelationError("kind can't be edited directly")
+        if "autonomy" in fields:
+            _check_autonomy(fields["autonomy"])
         if "project" in fields:
             if row[_KIND] == EPIC:
                 if fields["project"] != EPIC_PROJECT:
@@ -1531,6 +1577,8 @@ def edit_card(
             _check_parent(conn, row, parent_id)
             values["parent_id"] = parent_id
         values["updated_at"] = _now()
+        if _content_changed(row, values):
+            values["content_updated_at"] = values["updated_at"]
         cols = ", ".join(f"{key} = ?" for key in values)
         conn.execute(
             f"UPDATE cards SET {cols} WHERE id = ?", (*values.values(), card_id)

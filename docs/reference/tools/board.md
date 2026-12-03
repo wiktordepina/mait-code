@@ -9,6 +9,14 @@
 
 ::: mait_code.tools.board.ARCHIVED
 
+::: mait_code.tools.board.AUTONOMY_ASSISTED
+
+::: mait_code.tools.board.AUTONOMY_AUTO
+
+::: mait_code.tools.board.AUTONOMY_LEVELS
+
+::: mait_code.tools.board.AUTONOMY_MANUAL
+
 ::: mait_code.tools.board.BACKLOG
 
 ::: mait_code.tools.board.BLOCKED_TAG
@@ -88,6 +96,24 @@
 ::: mait_code.tools.board.export_card
 
 ::: mait_code.tools.board.export_epic
+
+## Readiness
+
+::: mait_code.tools.board.RUBRIC_AXES
+
+::: mait_code.tools.board.SECTIONS
+
+::: mait_code.tools.board.Reason
+
+::: mait_code.tools.board.Rubric
+
+::: mait_code.tools.board.check_card
+
+::: mait_code.tools.board.parse_paths
+
+::: mait_code.tools.board.parse_rubric
+
+::: mait_code.tools.board.parse_sections
 
 ## Service
 

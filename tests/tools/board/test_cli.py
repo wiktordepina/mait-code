@@ -65,6 +65,7 @@ def _ns(**kwargs):
     kwargs.setdefault("parent", None)
     kwargs.setdefault("origin", None)
     kwargs.setdefault("ready", False)
+    kwargs.setdefault("autonomy", None)
     return argparse.Namespace(**kwargs)
 
 

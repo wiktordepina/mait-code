@@ -909,7 +909,8 @@ class CardScreen(ModalScreen[None]):
 
     def _meta(self, card: dict) -> Text:
         """One line of fields, each set off by the same dim middot:
-        ``project · status · priority · via client · #tag #tag``. The
+        ``project · status · priority · autonomy: level · via client · #tag #tag``.
+        Autonomy shows only once it is set, and is read-only here. The
         ``via`` field only appears on cards raised through
         :mod:`mait_code.remote`. An epic reads ``epic · status · progress ·
         priority ...``: its project is always ``@epic``, which says nothing.
@@ -932,6 +933,9 @@ class CardScreen(ModalScreen[None]):
             meta.append(export.progress_text(progress))
         meta.append(sep, style="dim")
         meta.append_text(priority_chip(card["priority"], self._chip_colours))
+        if card.get("autonomy"):
+            meta.append(sep, style="dim")
+            meta.append(f"autonomy: {card['autonomy']}")
         if card.get("created_by"):
             meta.append(sep, style="dim")
             meta.append(f"via {card['created_by']}", style="dim")

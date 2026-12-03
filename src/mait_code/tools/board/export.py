@@ -80,6 +80,8 @@ def _meta_lines(card: dict) -> list[str]:
         f"- **Status:** {label(card['status'])}",
         f"- **Priority:** {card['priority']}",
     ]
+    if card.get("autonomy"):
+        lines.append(f"- **Autonomy:** {card['autonomy']}")
     if card["parent"]:
         lines.append(f"- **Epic:** #{card['parent']['id']} {card['parent']['title']}")
     if card["blocked_by"]:
