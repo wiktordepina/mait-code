@@ -8,7 +8,8 @@ description as bold-headed sections, which :func:`parse_sections` reads:
 * ``**Rubric**`` - one bullet per axis, ``Oracle: N - why``,
   ``Blast radius: N - why`` and ``Reversibility: N - why``, N from 0 to 2.
 * ``**Paths**`` - ``Allowed:`` (required) and ``Forbidden:`` (optional)
-  bullets of comma-separated, backticked, repo-relative globs.
+  bullets of comma-separated, backticked, repo-relative globs. An absolute
+  glob, or one with a ``..`` part, is malformed.
 * ``**Stop rules**`` - at least one bullet.
 * ``**Testing strategy**`` - at least one bullet.
 
@@ -28,6 +29,7 @@ from __future__ import annotations
 import re
 import sqlite3
 from dataclasses import dataclass
+from pathlib import PurePosixPath
 
 from mait_code.tools.board import service
 from mait_code.tools.board.columns import (
@@ -160,7 +162,9 @@ def parse_paths(bullets: list[str]) -> dict[str, list[str]] | None:
     """Parse a paths section into ``{"allowed": [...], "forbidden": [...]}``.
 
     Returns ``None`` if a bullet isn't an ``Allowed:`` or ``Forbidden:`` line,
-    or a label appears twice. Globs are the backticked spans of each line.
+    a label appears twice, or a glob isn't repo-relative (absolute, or with a
+    ``..`` part). Globs are the backticked spans of each line. Format only: a
+    glob as broad as ``**`` passes, since its breadth is a refinement choice.
     """
     paths: dict[str, list[str]] = {}
     for bullet in bullets:
@@ -170,11 +174,22 @@ def parse_paths(bullets: list[str]) -> dict[str, list[str]] | None:
         key = match["label"].lower()
         if key in paths:
             return None
-        paths[key] = _GLOB.findall(match["value"])
+        globs = _GLOB.findall(match["value"])
+        if not all(_repo_relative(glob) for glob in globs):
+            return None
+        paths[key] = globs
     return {
         "allowed": paths.get("allowed", []),
         "forbidden": paths.get("forbidden", []),
     }
+
+
+def _repo_relative(glob: str) -> bool:
+    """Whether *glob* stays inside the repository: not absolute, no ``..``."""
+    path = PurePosixPath(glob.strip())
+    return not (
+        path.is_absolute() or glob.strip().startswith("~") or ".." in path.parts
+    )
 
 
 def _review_finished(runs: list[dict]) -> str | None:
@@ -195,7 +210,8 @@ def _check_review(card: dict, runs: list[dict], reasons: list[Reason]) -> None:
     if reviewed is None:
         reasons.append(
             Reason(
-                "no_design_review", "no design-review step is marked done in any run"
+                "design_review_missing",
+                "no design-review step is marked done in any run",
             )
         )
         return
@@ -204,8 +220,8 @@ def _check_review(card: dict, runs: list[dict], reasons: list[Reason]) -> None:
         reasons.append(
             Reason(
                 "changed_after_review",
-                "the description or acceptance criteria changed after the "
-                "design review",
+                "the title, description or acceptance criteria changed after "
+                "the design review",
             )
         )
 
@@ -228,7 +244,7 @@ def _check_sections(description: str | None, reasons: list[Reason]) -> None:
     if testing == []:
         reasons.append(
             Reason(
-                "no_testing_strategy",
+                "testing_strategy_missing",
                 "no **Testing strategy** section with at least one bullet",
             )
         )
@@ -261,7 +277,7 @@ def _check_sections(description: str | None, reasons: list[Reason]) -> None:
                 Reason(
                     "paths_malformed",
                     "**Paths** takes one 'Allowed:' and at most one 'Forbidden:' "
-                    "bullet",
+                    "bullet, of repo-relative globs",
                 )
             )
         elif not paths["allowed"]:
@@ -308,7 +324,7 @@ def check_card(conn: sqlite3.Connection, card_id: int) -> dict:
                 Reason("not_refined", f"the card is {card['status']}, not refined")
             )
         if not (card["acceptance_criteria"] or "").strip():
-            reasons.append(Reason("no_acceptance", "no acceptance criteria"))
+            reasons.append(Reason("acceptance_missing", "no acceptance criteria"))
         _check_review(card, service.list_runs(conn, card_id), reasons)
         if card["autonomy"] != AUTONOMY_AUTO:
             level = card["autonomy"] or "not set"

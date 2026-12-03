@@ -240,7 +240,7 @@ with a stable code in `--json`:
 An eligible card is Refined, has acceptance criteria and a Testing strategy,
 is marked `auto`, and isn't blocked, waiting on a card or held by an
 archived blocker. It also has a `design-review` step marked done in one of
-its playbook runs, and its description and criteria haven't changed since
+its playbook runs, and its title, description and criteria haven't changed since
 that review finished: an edit after the review, from anywhere, including the
 remote API, makes it ineligible until it is reviewed again.
 
@@ -270,7 +270,8 @@ Every rubric axis scores 0 to 2, and `auto` needs a non-zero score on each.
 gating or shared test infrastructure; adding or tightening tests doesn't count
 against it. A section runs until the next bold-only paragraph, `#` heading or
 the end of the text, bullets start with `-` or `*`, and the rubric's separator
-may be a hyphen, en dash or em dash. A section written twice is malformed.
+may be a hyphen, en dash or em dash. A section written twice is malformed, as
+is a path glob that is absolute or climbs out with `..`.
 
 ## Epics and dependencies
 

@@ -133,6 +133,7 @@ _CARD_KEYS = (
     "content_updated_at",
 )
 #: Indices into a ``_CARD_COLS`` row.
+_TITLE = 2
 _DESCRIPTION = 3
 _ACCEPTANCE = 4
 _STATUS = 5
@@ -243,7 +244,7 @@ def _check_autonomy(autonomy: str | None) -> None:
 
 
 def _content_changed(row: Sequence, fields: dict) -> bool:
-    """Whether *fields* change the description or acceptance of *row*.
+    """Whether *fields* change the title, description or acceptance of *row*.
 
     Compares values, not keys: the TUI saves every field on each edit, so a
     key being present doesn't mean its text changed.
@@ -251,6 +252,7 @@ def _content_changed(row: Sequence, fields: dict) -> bool:
     return any(
         key in fields and fields[key] != row[index]
         for key, index in (
+            ("title", _TITLE),
             ("description", _DESCRIPTION),
             ("acceptance_criteria", _ACCEPTANCE),
         )
@@ -1415,7 +1417,8 @@ def refine_card(
 
     *autonomy* sets the card's autonomy level, or clears it with ``None``;
     leave it out to keep the current one. A changed description or
-    acceptance stamps ``content_updated_at``.
+    acceptance stamps ``content_updated_at``, as a title change does in
+    :func:`edit_card`.
 
     Keeps the card's session bindings: a session may refine the card it is
     working on. Raises :class:`CardNotFound` if the id is unknown and
@@ -1544,8 +1547,9 @@ def edit_card(
 
     Pass column names as keyword arguments (e.g. ``title=..``,
     ``acceptance_criteria=..``); ``autonomy=None`` clears the autonomy level.
-    A changed description or acceptance stamps ``content_updated_at``. *parent_id* moves the card into that epic,
-    or out of any with ``None``; leave it out to keep the current one. Every
+    A changed title, description or acceptance stamps ``content_updated_at``.
+    *parent_id* moves the card into that epic, or out of any with ``None``;
+    leave it out to keep the current one. Every
     change is checked first and written in one transaction, so a refused
     field leaves the card exactly as it was - the parent included.
 

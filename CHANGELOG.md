@@ -32,6 +32,10 @@ don't change the public surface. Everything is still in flux.
   `cards.content_updated_at`. A host that reads the board through
   `mait_code.remote` (maitre-d) refuses it with `SchemaMismatch` until it
   runs this release too, so upgrade both together.
+- **Edits made before the upgrade aren't tracked.** `content_updated_at`
+  starts empty on existing cards, and the gate reads empty as "unchanged
+  since created". Design-review again any card that was reviewed and then
+  edited before upgrading, before it first runs unattended.
 
 ## [0.93.0] — 2026-11-27
 

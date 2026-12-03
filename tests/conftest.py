@@ -73,12 +73,16 @@ def _isolate_mait_settings(
 
     logger = logging.getLogger("mait_code")
     saved_handlers = logger.handlers[:]
+    # setup_logging() turns propagation off; restore it so one test's main()
+    # can't change what a later test's caplog receives.
+    saved_propagate = logger.propagate
     logger.handlers = []
     _logging._setup_done = False
     yield
     for handler in logger.handlers[:]:
         handler.close()
     logger.handlers = saved_handlers
+    logger.propagate = saved_propagate
     _logging._setup_done = False
     os.environ.clear()
     os.environ.update(saved_environ)

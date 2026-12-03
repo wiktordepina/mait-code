@@ -156,7 +156,7 @@ def test_show_omits_unset_autonomy(mock_conn, capsys):
 # --- content_updated_at ---
 
 
-@pytest.mark.parametrize("field", ["description", "acceptance_criteria"])
+@pytest.mark.parametrize("field", ["title", "description", "acceptance_criteria"])
 def test_edit_stamps_a_content_change(board_db, field):
     cid = service.add_card(board_db, project=TEST_PROJECT, title="c")
     service.edit_card(board_db, cid, **{field: "new"})
@@ -172,9 +172,9 @@ def test_refine_stamps_a_content_change(board_db):
 
 def test_unrelated_and_unchanged_edits_leave_the_stamp(board_db):
     cid = service.add_card(board_db, project=TEST_PROJECT, title="c", description="d")
-    service.edit_card(board_db, cid, title="t", priority="high", autonomy="auto")
+    service.edit_card(board_db, cid, priority="high", autonomy="auto")
     # The TUI saves every field, so the same text must not count as a change.
-    service.edit_card(board_db, cid, description="d")
+    service.edit_card(board_db, cid, title="c", description="d")
     service.refine_card(board_db, cid, description="d")
     assert service.get_card(board_db, cid)["content_updated_at"] is None
 
@@ -275,6 +275,10 @@ def test_paths_parse_backticked_globs_and_ignore_label_case():
     [
         pytest.param(["Allowed: `a`", "Allowed: `b`"], id="duplicate-label"),
         pytest.param(["Allowed: `a`", "Maybe: `b`"], id="unknown-label"),
+        pytest.param(["Allowed: `/etc/**`"], id="absolute"),
+        pytest.param(["Allowed: `~/x`"], id="home"),
+        pytest.param(["Allowed: `src/**`, `../other/**`"], id="parent-dir"),
+        pytest.param(["Allowed: `src/**`", "Forbidden: `a/../../b`"], id="climbs-out"),
     ],
 )
 def test_paths_malformed(bullets):
@@ -297,10 +301,10 @@ def test_one_line_backlog_card_lists_every_reason(board_db):
     cid = service.add_card(board_db, project=TEST_PROJECT, title="do the thing")
     assert _codes(board_db, cid) == [
         "not_refined",
-        "no_acceptance",
-        "no_design_review",
+        "acceptance_missing",
+        "design_review_missing",
         "not_auto",
-        "no_testing_strategy",
+        "testing_strategy_missing",
         "rubric_missing",
         "paths_missing",
         "stop_rules_missing",
@@ -318,19 +322,19 @@ def test_not_refined(board_db):
     assert _codes(board_db, cid) == ["not_refined"]
 
 
-def test_no_acceptance(board_db):
+def test_acceptance_missing(board_db):
     cid = _ready_card(board_db)
     service.edit_card(board_db, cid, acceptance_criteria="  ")
     _review(board_db, cid)
-    assert _codes(board_db, cid) == ["no_acceptance"]
+    assert _codes(board_db, cid) == ["acceptance_missing"]
 
 
-def test_no_design_review(board_db):
+def test_design_review_missing(board_db):
     cid = service.add_card(board_db, project=TEST_PROJECT, title="c")
     service.refine_card(
         board_db, cid, description=READY_DESCRIPTION, acceptance="a", autonomy="auto"
     )
-    assert _codes(board_db, cid) == ["no_design_review"]
+    assert _codes(board_db, cid) == ["design_review_missing"]
 
 
 def test_skipped_design_review_does_not_count(board_db):
@@ -340,7 +344,7 @@ def test_skipped_design_review_does_not_count(board_db):
     )
     service.start_run(board_db, cid, "work", ["design-review"])
     service.set_step(board_db, cid, "design-review", "skipped", reason="docs")
-    assert _codes(board_db, cid) == ["no_design_review"]
+    assert _codes(board_db, cid) == ["design_review_missing"]
 
 
 def test_open_run_review_counts(board_db):
@@ -359,10 +363,16 @@ def test_changed_after_review(board_db):
     assert _codes(board_db, cid) == ["changed_after_review"]
 
 
-def test_autonomy_change_after_review_is_not_a_content_change(board_db):
+def test_title_change_after_review(board_db):
+    cid = _ready_card(board_db)
+    service.edit_card(board_db, cid, title="a wider scope")
+    assert _codes(board_db, cid) == ["changed_after_review"]
+
+
+def test_autonomy_or_priority_change_after_review_is_not_a_content_change(board_db):
     cid = _ready_card(board_db)
     service.edit_card(board_db, cid, autonomy="assisted")
-    service.edit_card(board_db, cid, autonomy="auto", title="renamed")
+    service.edit_card(board_db, cid, autonomy="auto", priority="high")
     assert readiness.check_card(board_db, cid)["eligible"]
 
 
@@ -378,9 +388,9 @@ def _gate_codes_for(board_db, description: str) -> list[str]:
     return _codes(board_db, cid)
 
 
-def test_no_testing_strategy(board_db):
+def test_testing_strategy_missing(board_db):
     text = READY_DESCRIPTION.replace("- **unit**: the benchmark test\n", "")
-    assert _gate_codes_for(board_db, text) == ["no_testing_strategy"]
+    assert _gate_codes_for(board_db, text) == ["testing_strategy_missing"]
 
 
 def test_testing_strategy_malformed(board_db):
@@ -435,6 +445,13 @@ def test_paths_section_missing(board_db):
     end = READY_DESCRIPTION.index("**Stop rules**")
     text = READY_DESCRIPTION[:start] + READY_DESCRIPTION[end:]
     assert _gate_codes_for(board_db, text) == ["paths_missing"]
+
+
+def test_broad_glob_is_well_formed():
+    assert readiness.parse_paths(["Allowed: `**`"]) == {
+        "allowed": ["**"],
+        "forbidden": [],
+    }
 
 
 def test_paths_malformed_reason(board_db):

@@ -5,6 +5,7 @@ the handler-side resolution are exercised together.
 """
 
 import json
+import logging
 import os
 import tempfile
 
@@ -425,9 +426,16 @@ def test_handler_errors_go_through_fail(
 ):
     card_id = _new_card(mock_conn)
     argv = [a.format(id=card_id) for a in argv]
-    with caplog.at_level("WARNING", logger="mait_code.tools.board.cli"):
-        with pytest.raises(SystemExit) as exc:
-            _run(monkeypatch, *argv)
+    # main() runs setup_logging(), which stops mait_code records propagating
+    # to the root logger where caplog listens, so listen on the logger itself.
+    cli_logger = logging.getLogger("mait_code.tools.board.cli")
+    cli_logger.addHandler(caplog.handler)
+    try:
+        with caplog.at_level("WARNING", logger="mait_code.tools.board.cli"):
+            with pytest.raises(SystemExit) as exc:
+                _run(monkeypatch, *argv)
+    finally:
+        cli_logger.removeHandler(caplog.handler)
     assert exc.value.code == 1
     assert capsys.readouterr().err == f"Error: {message}\n"
     assert message in caplog.text
