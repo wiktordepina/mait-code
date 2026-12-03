@@ -157,6 +157,15 @@ MIGRATIONS: list[tuple[int, str, MigrationBody]] = [
             "ON card_run_steps(run_id) WHERE status = 'in_progress'",
         ],
     ),
+    (
+        8,
+        "Add cards.autonomy and cards.content_updated_at (the readiness gate)",
+        [
+            "ALTER TABLE cards ADD COLUMN autonomy TEXT "
+            "CHECK (autonomy IN ('auto', 'assisted', 'manual'))",
+            "ALTER TABLE cards ADD COLUMN content_updated_at TEXT",
+        ],
+    ),
 ]
 
 

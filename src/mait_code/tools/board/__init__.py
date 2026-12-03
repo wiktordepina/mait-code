@@ -7,12 +7,18 @@ that the interactive TUI shares. Columns are fixed: backlog -> refined ->
 in_progress -> in_review -> done, plus a hidden archived state. ``blocked`` is a tag carried
 in place, not a column. In Progress cards can be bound to the Claude Code
 sessions working on them (see :mod:`~mait_code.tools.board.sessions`).
+:mod:`~mait_code.tools.board.readiness` decides whether a card may run
+unattended (the ``gate`` command).
 """
 
 from mait_code.tools.board.cli import main
 from mait_code.tools.board.columns import (
     ALL_STATUSES,
     ARCHIVED,
+    AUTONOMY_ASSISTED,
+    AUTONOMY_AUTO,
+    AUTONOMY_LEVELS,
+    AUTONOMY_MANUAL,
     BACKLOG,
     BLOCKED_TAG,
     BLOCKS,
@@ -56,6 +62,16 @@ from mait_code.tools.board.export import (
     export_epic,
 )
 from mait_code.tools.board.migrate import ensure_schema
+from mait_code.tools.board.readiness import (
+    RUBRIC_AXES,
+    SECTIONS,
+    Reason,
+    Rubric,
+    check_card,
+    parse_paths,
+    parse_rubric,
+    parse_sections,
+)
 from mait_code.tools.board.service import (
     CardClosed,
     CardNotFound,
@@ -103,6 +119,10 @@ __all__ = [
     # Columns
     "ALL_STATUSES",
     "ARCHIVED",
+    "AUTONOMY_ASSISTED",
+    "AUTONOMY_AUTO",
+    "AUTONOMY_LEVELS",
+    "AUTONOMY_MANUAL",
     "BACKLOG",
     "BLOCKED_TAG",
     "BLOCKS",
@@ -143,6 +163,15 @@ __all__ = [
     "export_board",
     "export_card",
     "export_epic",
+    # Readiness
+    "RUBRIC_AXES",
+    "SECTIONS",
+    "Reason",
+    "Rubric",
+    "check_card",
+    "parse_paths",
+    "parse_rubric",
+    "parse_sections",
     # Service
     "CardClosed",
     "CardNotFound",

@@ -41,6 +41,13 @@ LINK_TYPES: tuple[str, ...] = (BLOCKS,)
 #: carries provenance and never affects ordering.
 ORIGIN_LABEL = "from"
 
+#: ``cards.autonomy`` values: how far a card may run without the user. NULL
+#: means undecided. Only ``auto`` passes the readiness gate.
+AUTONOMY_AUTO = "auto"
+AUTONOMY_ASSISTED = "assisted"
+AUTONOMY_MANUAL = "manual"
+AUTONOMY_LEVELS: tuple[str, ...] = (AUTONOMY_AUTO, AUTONOMY_ASSISTED, AUTONOMY_MANUAL)
+
 #: Columns in left-to-right board order. ``archived`` is a hidden state and is
 #: deliberately excluded.
 BOARD_ORDER: tuple[str, ...] = (BACKLOG, REFINED, IN_PROGRESS, IN_REVIEW, DONE)
@@ -88,6 +95,10 @@ def label(status: str) -> str:
 __all__ = [
     "ALL_STATUSES",
     "ARCHIVED",
+    "AUTONOMY_ASSISTED",
+    "AUTONOMY_AUTO",
+    "AUTONOMY_LEVELS",
+    "AUTONOMY_MANUAL",
     "BACKLOG",
     "BLOCKED_TAG",
     "BLOCKS",

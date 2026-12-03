@@ -37,10 +37,11 @@ from pathlib import Path
 from typing import Any, NoReturn
 
 from mait_code.logging import log_invocation, setup_logging
-from mait_code.tools.board import export, service
+from mait_code.tools.board import export, readiness, service
 from mait_code.tools.board.columns import (
     ALL_STATUSES,
     ARCHIVED,
+    AUTONOMY_LEVELS,
     BOARD_ORDER,
     DONE,
     EPIC,
@@ -65,7 +66,12 @@ logger = logging.getLogger(__name__)
 PRIORITIES = ("low", "medium", "high")
 #: ``edit --parent`` value that clears a card's epic.
 NO_PARENT = "none"
+#: ``--autonomy`` value that clears a card's autonomy level.
+NO_AUTONOMY = "none"
 AUTHORS = ("me", "claude")
+#: ``gate``'s exit status for a card that isn't eligible. Errors exit 1 and
+#: argparse exits 2, so a caller can tell "not ready" from "went wrong".
+GATE_INELIGIBLE = 3
 
 
 def _now() -> datetime:
@@ -167,6 +173,19 @@ def _relation_failed(exc: Exception) -> NoReturn:
     if isinstance(exc, service.CardNotFound):
         _not_found(exc.card_id)
     _fail(f"{exc}.")
+
+
+def _autonomy_value(value: str) -> str | None:
+    """Map a parsed ``--autonomy`` value to the column's: ``none`` clears it."""
+    return None if value == NO_AUTONOMY else value
+
+
+def _add_autonomy_option(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument(
+        "--autonomy",
+        choices=(*AUTONOMY_LEVELS, NO_AUTONOMY),
+        help="How far the card may run unattended ('none' clears it)",
+    )
 
 
 def _parent_arg(value: str) -> int | str:
@@ -409,6 +428,8 @@ def cmd_show(args):
         )
     else:
         print(f"  project: {card['project']}   status: {label(card['status'])}")
+    if card["autonomy"]:
+        print(f"  autonomy: {card['autonomy']}")
     if card["parent"]:
         print(f"  epic: #{card['parent']['id']} {card['parent']['title']}")
     if card["blocked_by"]:
@@ -512,6 +533,8 @@ def cmd_edit(args):
         if not project:
             _fail("--project cannot be blank.")
         fields["project"] = project
+    if args.autonomy is not None:
+        fields["autonomy"] = _autonomy_value(args.autonomy)
 
     set_parent = args.parent is not None
     if not fields and not set_parent:
@@ -581,9 +604,18 @@ def cmd_refine(args):
         if card is None:
             _not_found(args.id)
         had_acceptance = bool(card["acceptance_criteria"])
-        service.refine_card(
-            conn, args.id, description=args.description, acceptance=args.acceptance
-        )
+        if args.autonomy is None:
+            service.refine_card(
+                conn, args.id, description=args.description, acceptance=args.acceptance
+            )
+        else:
+            service.refine_card(
+                conn,
+                args.id,
+                description=args.description,
+                acceptance=args.acceptance,
+                autonomy=_autonomy_value(args.autonomy),
+            )
 
         # Warn if the card lands in Refined with no acceptance criteria at all.
         # An epic's criteria are optional: its members carry the contracts.
@@ -593,6 +625,25 @@ def cmd_refine(args):
                 file=sys.stderr,
             )
         _print_card(conn, args, args.id, f"Card #{args.id} → {label(REFINED)}.")
+
+
+def cmd_gate(args):
+    """Report whether a card may run unattended; exit 3 if it may not."""
+    with connection() as conn:
+        try:
+            result = readiness.check_card(conn, args.id)
+        except service.CardNotFound:
+            _not_found(args.id)
+    if args.json:
+        print(json.dumps(result, indent=2))
+    elif result["eligible"]:
+        print(f"Card #{args.id} is eligible for an unattended run.")
+    else:
+        print(f"Card #{args.id} is not eligible for an unattended run:")
+        for reason in result["reasons"]:
+            print(f"  - {reason['message']} ({reason['code']})")
+    if not result["eligible"]:
+        sys.exit(GATE_INELIGIBLE)
 
 
 def cmd_next(args):
@@ -1191,8 +1242,17 @@ def main():
     p_refine.add_argument("id", type=int, help="Card ID")
     _add_text_option(p_refine, "description", "Card description")
     _add_text_option(p_refine, "acceptance", "Acceptance criteria")
+    _add_autonomy_option(p_refine)
     p_refine.add_argument("--json", action="store_true", help="Emit the card as JSON")
     p_refine.set_defaults(func=cmd_refine)
+
+    p_gate = sub.add_parser(
+        "gate",
+        help="Check a card may run unattended (exit 0 eligible, 3 not)",
+    )
+    p_gate.add_argument("id", type=int, help="Card ID")
+    p_gate.add_argument("--json", action="store_true", help="Emit JSON")
+    p_gate.set_defaults(func=cmd_gate)
 
     p_next = sub.add_parser("next", help="Show (or --claim) the next ready card")
     p_next.add_argument("--project", help="Project (defaults to git root or cwd)")
@@ -1367,6 +1427,7 @@ def main():
     p_edit.add_argument("--priority", choices=PRIORITIES, help="New priority")
     _add_text_option(p_edit, "acceptance", "New acceptance criteria")
     p_edit.add_argument("--project", help="New project")
+    _add_autonomy_option(p_edit)
     p_edit.add_argument(
         "--parent",
         type=_parent_arg,

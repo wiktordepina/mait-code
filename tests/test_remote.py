@@ -240,6 +240,28 @@ def test_refine_edits_in_place(instance):
     assert card["acceptance_criteria"] == "new"
 
 
+def test_remote_opens_the_current_board_schema(instance):
+    conn = board_connection(instance / "board.db")
+    try:
+        version = conn.execute("SELECT MAX(version) FROM schema_version").fetchone()
+    finally:
+        conn.close()
+    assert version[0] == board_migrate.MIGRATIONS[-1][0] == 8
+    assert remote.get_card(instance, _add(instance, "x"))["autonomy"] is None
+
+
+def test_refine_stamps_a_content_change(instance):
+    card_id = _add(instance, "x", REFINED)
+    card = remote.refine_card(instance, card_id, client="laptop", description="new")
+    assert card["content_updated_at"] == card["updated_at"]
+
+
+def test_refine_without_text_leaves_the_stamp(instance):
+    card_id = _add(instance, "x")
+    card = remote.refine_card(instance, card_id, client="laptop", description=None)
+    assert card["content_updated_at"] is None
+
+
 @pytest.mark.parametrize("status", [IN_PROGRESS, IN_REVIEW, DONE, ARCHIVED])
 def test_refine_refuses_cards_outside_backlog_and_refined(instance, status):
     card_id = _add(instance, "x", status)

@@ -3,7 +3,7 @@ name: work
 description: Drive one board card through the dev flow - refine, design review, implement, comment audit, commit and pre-PR review, address findings, run the agreed tests, raise a PR - recording each step on the card. Only when the user runs /work N.
 argument-hint: "<card id>"
 disable-model-invocation: true
-allowed-tools: Bash(mc-tool-board show:*), Bash(mc-tool-board summary --json), Bash(mc-tool-board bind:*), Bash(mc-tool-board run step:*), Bash(mc-tool-board run end:*), Bash(mc-tool-board run show:*), Bash(mc-tool-board edit:*), Bash(mc-tool-board refine:*), Bash(mc-tool-board comment:*), Bash(mc-tool-board review:*), Bash(mait-code identity show testing_strategies:*), Bash(mait-code settings get pr-skill --json), Bash(git rev-parse --abbrev-ref origin/HEAD)
+allowed-tools: Bash(mc-tool-board show:*), Bash(mc-tool-board gate:*), Bash(mc-tool-board summary --json), Bash(mc-tool-board bind:*), Bash(mc-tool-board run step:*), Bash(mc-tool-board run end:*), Bash(mc-tool-board run show:*), Bash(mc-tool-board edit:*), Bash(mc-tool-board refine:*), Bash(mc-tool-board comment:*), Bash(mc-tool-board review:*), Bash(mait-code identity show testing_strategies:*), Bash(mait-code settings get pr-skill --json), Bash(git rev-parse --abbrev-ref origin/HEAD)
 ---
 
 # /work
@@ -108,9 +108,18 @@ Depends on the card's column:
   and acceptance criteria, show them, and on approval
   `mc-tool-board refine N --description-file <path> --acceptance-file <path>`.
 - **Refined, In Progress or In Review:** the card is already refined. If its
-  description has the Testing strategy section (below), skip the step with the
-  reason "already refined". If not, add only that section, with approval, using
-  `mc-tool-board edit N --description-file <path>`, then mark the step done.
+  description has the Testing strategy section (below) **and** the card has an
+  autonomy level, skip the step with the reason "already refined". If not, add
+  only what is missing, with approval, using
+  `mc-tool-board edit N --description-file <path>` and/or `--autonomy`, then
+  mark the step done.
+
+**Autonomy level and readiness sections.** Step 1 also proposes the card's
+autonomy level (`auto`, `assisted` or `manual`), and the user confirms it. A
+proposed `auto` brings the Rubric, Paths and Stop rules sections with it.
+Follow the board skill's *Refining* guidance for when each level fits, the
+sections' exact format, and the rule that a Testing strategy needing the user
+rules out `auto`. Record the level with `--autonomy` on `refine` or `edit`.
 
 For multi-line or markdown text, write it with the Write tool to a file in the session scratchpad and pass the matching `--*-file PATH` option (`--description-file`, `--acceptance-file`, `--body-file`). Never use `$(cat ...)` or a `$'...'` string: a plain path keeps the call inside this skill's grant, while shell expansion pushes it into the sandbox, where it can't write the board. The file options read only from under `/tmp`, where the scratchpad lives: any other path is refused, a symlink out of it included, so never draft in the working tree or the home directory, and don't draft through a shell `mktemp`, which runs sandboxed.
 

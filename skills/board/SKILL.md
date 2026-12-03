@@ -1,7 +1,7 @@
 ---
 name: board
 description: View and drive the project kanban board. Use when the user mentions the board, asks to pick up / refine / move / complete a card, asks what's on the board, or wants to add a card to the board.
-allowed-tools: Bash(mc-tool-board list:*), Bash(mc-tool-board show:*), Bash(mc-tool-board next:*), Bash(mc-tool-board export:*), Bash(mc-tool-board add:*), Bash(mc-tool-board edit:*), Bash(mc-tool-board move:*), Bash(mc-tool-board refine:*), Bash(mc-tool-board review:*), Bash(mc-tool-board complete:*), Bash(mc-tool-board block:*), Bash(mc-tool-board unblock:*), Bash(mc-tool-board tag:*), Bash(mc-tool-board untag:*), Bash(mc-tool-board ref:*), Bash(mc-tool-board comment:*), Bash(mc-tool-board archive:*), Bash(mc-tool-board bind:*), Bash(mc-tool-board unbind:*), Bash(mc-tool-board link:*), Bash(mc-tool-board unlink:*), Bash(mc-tool-board epic:*), Bash(mc-tool-board run:*), Bash(mait-code identity show testing_strategies:*)
+allowed-tools: Bash(mc-tool-board list:*), Bash(mc-tool-board show:*), Bash(mc-tool-board gate:*), Bash(mc-tool-board next:*), Bash(mc-tool-board export:*), Bash(mc-tool-board add:*), Bash(mc-tool-board edit:*), Bash(mc-tool-board move:*), Bash(mc-tool-board refine:*), Bash(mc-tool-board review:*), Bash(mc-tool-board complete:*), Bash(mc-tool-board block:*), Bash(mc-tool-board unblock:*), Bash(mc-tool-board tag:*), Bash(mc-tool-board untag:*), Bash(mc-tool-board ref:*), Bash(mc-tool-board comment:*), Bash(mc-tool-board archive:*), Bash(mc-tool-board bind:*), Bash(mc-tool-board unbind:*), Bash(mc-tool-board link:*), Bash(mc-tool-board unlink:*), Bash(mc-tool-board epic:*), Bash(mc-tool-board run:*), Bash(mait-code identity show testing_strategies:*)
 ---
 
 # /board
@@ -38,6 +38,17 @@ Several Claude Code sessions can work the same project at once, so each card rec
   - **Body:** one bullet per chosen strategy, saying what it will check for this card and why it fits. Ask the user to choose when the choice isn't obvious.
   - **Options:** while drafting (not before), load the user's strategies with `mait-code identity show testing_strategies`. Offer the entries whose `Projects:` line names the card's project, plus those with no `Projects:` line. A strategy outside the file is fine if you say so.
   - **Missing file:** if the command fails, use `unit` (the project's own test suite) and `manual` (a scripted check on a throwaway target), and tell the user to run `mait-code update` to install the file.
+- **Autonomy level**: suggest one at every refinement and ask the user to confirm it. Record it with `--autonomy {auto,assisted,manual}` on `refine` or `edit` (`--autonomy none` clears it).
+  - **`auto`** lets the card run to a PR unattended. Suggest it only for a small, self-contained change with a check that proves it done. Docs, CI and build work are the best first candidates.
+  - **`assisted`** means Claude builds it in a session, with the user there. **`manual`** means the user builds it.
+  - **Manual rule:** any Testing strategy whose steps need the user (their machine, a visual check of a TUI, a deploy they own) rules out `auto`. The gate can't see this, so refinement must.
+- **Readiness sections**: when proposing `auto`, also write these three, each a paragraph reading exactly its bold heading, placed before `**Testing strategy**`. They're optional for `assisted` and `manual` cards.
+  - `**Rubric**`: three bullets, `Oracle: N - why`, `Blast radius: N - why`, `Reversibility: N - why`, N from 0 to 2. *Oracle*: a check fails until the work is done. *Blast radius* scores 0 when the change touches auth, money, schema or migrations, CI gating (workflow permissions, required checks, the release pipeline) or shared test infrastructure (conftest files, shared fixtures); adding or tightening tests doesn't lower it, nor do docs or non-gating CI changes. *Reversibility*: how easily it is undone. `auto` needs a non-zero score on every axis.
+  - `**Paths**`: `Allowed:` (required) and `Forbidden:` (optional) bullets of comma-separated, backticked, repo-relative globs, e.g. ``- Allowed: `src/pkg/**`, `tests/pkg/**` ``.
+  - `**Stop rules**`: at least one bullet saying when an unattended run gives up and parks the card, e.g. "2 failed rounds of checks", "a forbidden path needs changing".
+  - **Format:** a section runs to the next bold-only paragraph, `#` heading or the end; bullets start with `-` or `*`; the rubric separator is a hyphen, en dash or em dash; axis names and labels ignore case; never write a section twice; fenced code is ignored.
+  - **Not weakening tests** is a rule for every unattended run whatever the card says: it must never weaken a test's assertions to get green.
+- **Gate check**: `mc-tool-board gate N [--json]` says whether a card may run unattended: exit 0 eligible, 3 not (with every reason and a stable code), 1 on errors. It needs a Refined card with acceptance criteria, a Testing strategy, a done `design-review` run step that postdates the last change to the description or criteria, autonomy `auto`, the three sections, and nothing blocking it. Run it after refining an `auto` card to catch a format slip.
 - **Splitting a card during refinement**: each piece is a card born from the original - see *Cards born from other cards* below.
 
 ### Cards born from other cards

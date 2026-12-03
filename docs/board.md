@@ -226,6 +226,52 @@ a raised pull request in eight steps (`refine`, `design-review`, `implement`,
 `comment-audit`, `commit-review`, `address-findings`, `tests`, `raise-pr`),
 recording each one here. See the [skills reference](reference/skills.md#work).
 
+## The readiness gate
+
+`mc-tool-board gate N` says whether a card may run to a pull request with no
+one watching. It exits 0 when the card is eligible and 3 when it isn't (1 is
+an error, such as an unknown card), and lists every reason it fails, each
+with a stable code in `--json`:
+
+```json
+{"id": 42, "eligible": false, "reasons": [{"code": "not_auto", "message": "autonomy is assisted, not auto"}]}
+```
+
+An eligible card is Refined, has acceptance criteria and a Testing strategy,
+is marked `auto`, and isn't blocked, waiting on a card or held by an
+archived blocker. It also has a `design-review` step marked done in one of
+its playbook runs, and its description and criteria haven't changed since
+that review finished: an edit after the review, from anywhere, including the
+remote API, makes it ineligible until it is reviewed again.
+
+Its description carries three sections, each a paragraph reading exactly its
+bold heading:
+
+```markdown
+**Rubric**
+
+- Oracle: 2 - the new test fails until the parser handles it
+- Blast radius: 1 - one module, no schema or CI gating
+- Reversibility: 2 - a revert undoes it
+
+**Paths**
+
+- Allowed: `src/pkg/parser.py`, `tests/pkg/**`
+- Forbidden: `.github/**`
+
+**Stop rules**
+
+- 2 failed rounds of checks
+- a forbidden path needs changing
+```
+
+Every rubric axis scores 0 to 2, and `auto` needs a non-zero score on each.
+*Blast radius* is 0 for changes to auth, money, schema or migrations, CI
+gating or shared test infrastructure; adding or tightening tests doesn't count
+against it. A section runs until the next bold-only paragraph, `#` heading or
+the end of the text, bullets start with `-` or `*`, and the rubric's separator
+may be a hyphen, en dash or em dash. A section written twice is malformed.
+
 ## Epics and dependencies
 
 Columns say where each card stands; they don't say how cards relate. Two
@@ -314,6 +360,8 @@ Every card carries:
 | **Description** | The "what and why". Renders [markdown](#markdown-in-the-body), and plain text works just as well. |
 | **Acceptance criteria** | The contract for *done*, usually set when refining. Renders [markdown](#markdown-in-the-body) too. |
 | **Testing strategy** | Not a field but a section at the end of the description: a paragraph reading exactly `**Testing strategy**`, then a bullet per chosen strategy. The board skill writes it when it refines a card, choosing from your [`testing_strategies.md`](setup.md#testing-strategies-claudemait-code-datatesting_strategiesmd); `/work` reads it at its test step. Cards refined in the TUI, with `mc-tool-board refine` or through the remote API don't get one automatically. |
+| **Autonomy** | `auto`, `assisted` or `manual`: how far the card may run without you. Unset until refinement suggests one and you confirm it. Set with `refine`/`edit --autonomy` (`none` clears it); shown in `show`, `export` and the TUI's meta line, which doesn't edit it. Only `auto` passes the [readiness gate](#the-readiness-gate). |
+| **Readiness sections** | `**Rubric**`, `**Paths**` and `**Stop rules**`: sections in the description, before the Testing strategy, written when a card is proposed for `auto`. See [the readiness gate](#the-readiness-gate). |
 | **References** | An ordered list of `label → value` links — a PR, a ticket, a file, a spec. Kept out of the description so they stay tidy and clickable. |
 | **Tags** | Free-form labels that ride alongside status (`blocked`, `urgent`, …). |
 | **Comments** | A threaded log — your notes and Claude's, each timestamped. |
@@ -473,11 +521,12 @@ mc-tool-board summary [--all] [--project PROJECT] [--json [--session ID]]   # --
 
 # Create & edit
 mc-tool-board add "<title>" [--description ... | --description-file PATH] [--priority low|medium|high] [--project ... | --epic] [--parent EPIC|none] [--from ID] [--json]
-mc-tool-board edit ID [--title ...] [--description ... | --description-file PATH] [--priority ...] [--acceptance ... | --acceptance-file PATH] [--project ...] [--parent EPIC|none] [--json]
+mc-tool-board edit ID [--title ...] [--description ... | --description-file PATH] [--priority ...] [--acceptance ... | --acceptance-file PATH] [--project ...] [--parent EPIC|none] [--autonomy auto|assisted|manual|none] [--json]
 mc-tool-board comment ID ("<note>" | --body-file PATH) [--author me|claude] [--json]
 
 # Flow
-mc-tool-board refine ID [--description ... | --description-file PATH] [--acceptance ... | --acceptance-file PATH] [--json]   # → refined
+mc-tool-board refine ID [--description ... | --description-file PATH] [--acceptance ... | --acceptance-file PATH] [--autonomy auto|assisted|manual|none] [--json]   # → refined
+mc-tool-board gate ID [--json]                                            # may it run unattended? exit 0 yes, 3 no
 mc-tool-board next [--project ... | --epic ID] [--claim] [--json]         # top ready card; --claim → in_progress
 mc-tool-board review ID [--pr <url>] [--json]                             # → in_review; --pr adds a PR reference
 mc-tool-board complete ID [--summary "<what was done>" | --summary-file PATH] [--json]   # → done

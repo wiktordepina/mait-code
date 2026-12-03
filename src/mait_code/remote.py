@@ -460,11 +460,13 @@ def refine_card(
         conn.execute("BEGIN IMMEDIATE")
         try:
             row = conn.execute(
-                "SELECT status, kind FROM cards WHERE id = ?", (card_id,)
+                "SELECT status, kind, description, acceptance_criteria "
+                "FROM cards WHERE id = ?",
+                (card_id,),
             ).fetchone()
             if row is None:
                 raise CardNotFound(card_id)
-            current, kind = row
+            current, kind, old_description, old_acceptance = row
             if kind == EPIC:
                 raise RelationError(f"#{card_id} is an epic; it can't be refined")
             if current not in _REFINABLE:
@@ -486,6 +488,12 @@ def refine_card(
                 fields["description"] = description
             if acceptance is not None:
                 fields["acceptance_criteria"] = acceptance
+            # The readiness gate compares this with the card's design review,
+            # so a remote rewrite of a reviewed card makes it ineligible.
+            if (description is not None and description != old_description) or (
+                acceptance is not None and acceptance != old_acceptance
+            ):
+                fields["content_updated_at"] = now
             cols = ", ".join(f"{key} = ?" for key in fields)
             conn.execute(
                 f"UPDATE cards SET {cols} WHERE id = ?", (*fields.values(), card_id)
