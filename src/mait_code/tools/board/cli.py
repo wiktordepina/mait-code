@@ -604,18 +604,18 @@ def cmd_refine(args):
         if card is None:
             _not_found(args.id)
         had_acceptance = bool(card["acceptance_criteria"])
-        if args.autonomy is None:
-            service.refine_card(
-                conn, args.id, description=args.description, acceptance=args.acceptance
-            )
-        else:
-            service.refine_card(
-                conn,
-                args.id,
-                description=args.description,
-                acceptance=args.acceptance,
-                autonomy=_autonomy_value(args.autonomy),
-            )
+        # Any, not str | None: unpacked beside acceptance=, which a narrower
+        # dict could shadow; leaving autonomy out keeps the current level.
+        extra: dict[str, Any] = {}
+        if args.autonomy is not None:
+            extra["autonomy"] = _autonomy_value(args.autonomy)
+        service.refine_card(
+            conn,
+            args.id,
+            description=args.description,
+            acceptance=args.acceptance,
+            **extra,
+        )
 
         # Warn if the card lands in Refined with no acceptance criteria at all.
         # An epic's criteria are optional: its members carry the contracts.

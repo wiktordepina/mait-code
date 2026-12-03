@@ -29,6 +29,7 @@ from __future__ import annotations
 import re
 import sqlite3
 from dataclasses import dataclass
+from datetime import datetime
 from pathlib import PurePosixPath
 
 from mait_code.tools.board import service
@@ -162,8 +163,9 @@ def parse_paths(bullets: list[str]) -> dict[str, list[str]] | None:
     """Parse a paths section into ``{"allowed": [...], "forbidden": [...]}``.
 
     Returns ``None`` if a bullet isn't an ``Allowed:`` or ``Forbidden:`` line,
-    a label appears twice, or a glob isn't repo-relative (absolute, or with a
-    ``..`` part). Globs are the backticked spans of each line. Format only: a
+    a label appears twice, a line holds text outside its backticked globs
+    (an unquoted glob would otherwise be dropped), or a glob isn't
+    repo-relative (absolute, or with a ``..`` part). Globs are the backticked spans of each line. Format only: a
     glob as broad as ``**`` passes, since its breadth is a refinement choice.
     """
     paths: dict[str, list[str]] = {}
@@ -175,6 +177,8 @@ def parse_paths(bullets: list[str]) -> dict[str, list[str]] | None:
         if key in paths:
             return None
         globs = _GLOB.findall(match["value"])
+        if _GLOB.sub("", match["value"]).replace(",", "").strip():
+            return None
         if not all(_repo_relative(glob) for glob in globs):
             return None
         paths[key] = globs
@@ -216,7 +220,9 @@ def _check_review(card: dict, runs: list[dict], reasons: list[Reason]) -> None:
         )
         return
     changed = card["content_updated_at"]
-    if changed is not None and changed > reviewed:
+    if changed is not None and datetime.fromisoformat(changed) > datetime.fromisoformat(
+        reviewed
+    ):
         reasons.append(
             Reason(
                 "changed_after_review",

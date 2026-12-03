@@ -271,7 +271,7 @@ gating or shared test infrastructure; adding or tightening tests doesn't count
 against it. A section runs until the next bold-only paragraph, `#` heading or
 the end of the text, bullets start with `-` or `*`, and the rubric's separator
 may be a hyphen, en dash or em dash. A section written twice is malformed, as
-is a path glob that is absolute or climbs out with `..`.
+is a path glob that is absolute, climbs out with `..`, or isn't in backticks.
 
 ## Epics and dependencies
 

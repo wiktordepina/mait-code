@@ -120,6 +120,9 @@ proposed `auto` brings the Rubric, Paths and Stop rules sections with it.
 Follow the board skill's *Refining* guidance for when each level fits, the
 sections' exact format, and the rule that a Testing strategy needing the user
 rules out `auto`. Record the level with `--autonomy` on `refine` or `edit`.
+After recording `auto`, run `mc-tool-board gate N` and fix any section it
+reports as missing or malformed; ignore `design_review_missing`, which step 2
+settles.
 
 For multi-line or markdown text, write it with the Write tool to a file in the session scratchpad and pass the matching `--*-file PATH` option (`--description-file`, `--acceptance-file`, `--body-file`). Never use `$(cat ...)` or a `$'...'` string: a plain path keeps the call inside this skill's grant, while shell expansion pushes it into the sandbox, where it can't write the board. The file options read only from under `/tmp`, where the scratchpad lives: any other path is refused, a symlink out of it included, so never draft in the working tree or the home directory, and don't draft through a shell `mktemp`, which runs sandboxed.
 

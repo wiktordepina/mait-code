@@ -275,6 +275,11 @@ def test_paths_parse_backticked_globs_and_ignore_label_case():
     [
         pytest.param(["Allowed: `a`", "Allowed: `b`"], id="duplicate-label"),
         pytest.param(["Allowed: `a`", "Maybe: `b`"], id="unknown-label"),
+        pytest.param(["Allowed: `src/**`, tests/**"], id="unquoted-glob"),
+        pytest.param(
+            ["Allowed: `src/**`", "Forbidden: .github/**"], id="unquoted-only"
+        ),
+        pytest.param(["Allowed: `src/**` and more"], id="stray-text"),
         pytest.param(["Allowed: `/etc/**`"], id="absolute"),
         pytest.param(["Allowed: `~/x`"], id="home"),
         pytest.param(["Allowed: `src/**`, `../other/**`"], id="parent-dir"),
@@ -432,7 +437,7 @@ def test_rubric_zero_names_the_axes(board_db):
     "body",
     [
         pytest.param("- Forbidden: `x`", id="no-allowed"),
-        pytest.param("- Allowed: everything", id="allowed-without-glob"),
+        pytest.param("- Allowed:", id="allowed-without-glob"),
     ],
 )
 def test_paths_missing(board_db, body):
@@ -447,6 +452,28 @@ def test_paths_section_missing(board_db):
     assert _gate_codes_for(board_db, text) == ["paths_missing"]
 
 
+def test_empty_forbidden_is_well_formed():
+    assert readiness.parse_paths(["Allowed: `a`", "Forbidden:"]) == {
+        "allowed": ["a"],
+        "forbidden": [],
+    }
+
+
+def test_review_comparison_parses_timestamps(board_db):
+    cid = _ready_card(board_db)
+    # As strings "...00Z" sorts after "...00.500000+00:00", though it is the
+    # earlier instant: the gate must compare times, not text.
+    board_db.execute(
+        "UPDATE card_run_steps SET finished_at = '2026-12-03T10:00:00.500000+00:00' "
+        "WHERE name = 'design-review'"
+    )
+    board_db.execute(
+        "UPDATE cards SET content_updated_at = '2026-12-03T10:00:00Z' WHERE id = ?",
+        (cid,),
+    )
+    assert readiness.check_card(board_db, cid)["eligible"]
+
+
 def test_broad_glob_is_well_formed():
     assert readiness.parse_paths(["Allowed: `**`"]) == {
         "allowed": ["**"],
@@ -454,8 +481,15 @@ def test_broad_glob_is_well_formed():
     }
 
 
-def test_paths_malformed_reason(board_db):
-    text = _with_section("Paths", "- Allowed: `a`\n- Allowed: `b`")
+@pytest.mark.parametrize(
+    "body",
+    [
+        pytest.param("- Allowed: `a`\n- Allowed: `b`", id="duplicate-label"),
+        pytest.param("- Allowed: everything", id="unquoted"),
+    ],
+)
+def test_paths_malformed_reason(board_db, body):
+    text = _with_section("Paths", body)
     assert _gate_codes_for(board_db, text) == ["paths_malformed"]
 
 
