@@ -8,7 +8,9 @@ design-review records are in ``test_provenance.py``.
 
 import argparse
 import json
+import re
 import sqlite3
+from pathlib import Path
 
 import pytest
 
@@ -552,3 +554,67 @@ def test_gate_json_shape(mock_conn, capsys):
     assert payload["id"] == cid and payload["eligible"] is False
     assert all(set(r) == {"code", "message"} for r in payload["reasons"])
     assert "not_refined" not in [r["code"] for r in payload["reasons"]]
+
+
+# --- The design-reviewer brief's gate codes ---
+
+REVIEWER_BRIEF = Path(__file__).resolve().parents[3] / "agents" / "design-reviewer.md"
+
+_SECTIONS_OK = {
+    "rubric": "**Rubric**\n\n- Oracle: 1 - x\n- Blast radius: 1 - x\n- Reversibility: 1 - x",
+    "paths": "**Paths**\n\n- Allowed: `src/**`",
+    "stop_rules": "**Stop rules**\n\n- 2 failed rounds",
+    "testing_strategy": "**Testing strategy**\n\n- unit",
+}
+
+_SECTIONS_BAD = {
+    "rubric_missing": {"rubric": ""},
+    "rubric_malformed": {"rubric": "**Rubric**\n\n- Oracle: 3 - x"},
+    "rubric_zero": {
+        "rubric": "**Rubric**\n\n- Oracle: 0 - x\n- Blast radius: 1 - x\n"
+        "- Reversibility: 1 - x"
+    },
+    "paths_missing": {"paths": ""},
+    "paths_malformed": {"paths": "**Paths**\n\n- Somewhere: `src/**`"},
+    "stop_rules_missing": {"stop_rules": ""},
+    "stop_rules_malformed": {
+        "stop_rules": "**Stop rules**\n\n- a\n\n**Stop rules**\n\n- b"
+    },
+    "testing_strategy_missing": {"testing_strategy": ""},
+    "testing_strategy_malformed": {
+        "testing_strategy": "**Testing strategy**\n\n- a\n\n**Testing strategy**\n\n- b"
+    },
+}
+
+
+def _section_codes(overrides: dict[str, str]) -> set[str]:
+    """The reason codes the section checks give a description."""
+    parts = {**_SECTIONS_OK, **overrides}
+    reasons: list[readiness.Reason] = []
+    readiness._check_sections("\n\n".join(p for p in parts.values() if p), reasons)
+    return {reason.code for reason in reasons}
+
+
+@pytest.mark.parametrize("code", sorted(_SECTIONS_BAD))
+def test_section_fixture_raises_its_code(code):
+    assert code in _section_codes(_SECTIONS_BAD[code])
+
+
+def test_section_fixture_baseline_is_clean():
+    assert _section_codes({}) == set()
+
+
+def test_reviewer_brief_names_exactly_the_section_codes():
+    """The brief reports only the section codes, so it must name each of them.
+
+    A code renamed or removed in the gate fails this until the brief catches
+    up. A new code needs its own entry in ``_SECTIONS_BAD`` to be checked.
+    """
+    gate_codes = set().union(*(_section_codes(o) for o in _SECTIONS_BAD.values()))
+    named = set(
+        re.findall(
+            r"`((?:rubric|paths|stop_rules|testing_strategy)_[a-z_]+)`",
+            REVIEWER_BRIEF.read_text(encoding="utf-8"),
+        )
+    )
+    assert named == gate_codes

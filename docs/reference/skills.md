@@ -451,6 +451,14 @@ change, and reports what it understands the card to ask for, findings ranked
 High, Medium and Low with a suggested resolution each, any objection to the
 direction, proposed cards, and what it checked and found fine.
 
+When a card carries the readiness sections (Rubric, Paths, Stop rules), it
+judges whether they are true, which the gate can't: whether a check backs the
+Oracle score, whether Blast radius and Reversibility match the code the card
+will touch, whether the Paths globs cover it, and whether each stop rule is
+concrete. When the card is meant for `auto`, it also runs
+`mc-tool-board gate N --json` for format slips and flags a Testing strategy
+that needs you. Scores are judged against the installed board skill's rules.
+
 It is read-only on the same terms as `pre-pr-reviewer`, scratch directory
 included, and also **writes nothing to the board**: what reaches the board is
 the user's call, made after reading the review.
