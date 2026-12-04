@@ -10,6 +10,8 @@ don't change the public surface. Everything is still in flux.
 
 ## [Unreleased]
 
+## [0.94.0] — 2026-12-04
+
 ### Added
 
 - **Cards record an autonomy level.** `auto`, `assisted` or `manual`, shown
@@ -3083,7 +3085,8 @@ Initial project scaffold establishing the core structure and tooling.
 Repository initialised with README.
 
 
-[Unreleased]: https://github.com/wiktordepina/mait-code/compare/v0.93.0...HEAD
+[Unreleased]: https://github.com/wiktordepina/mait-code/compare/v0.94.0...HEAD
+[0.94.0]: https://github.com/wiktordepina/mait-code/releases/tag/v0.94.0
 [0.93.0]: https://github.com/wiktordepina/mait-code/releases/tag/v0.93.0
 [0.92.3]: https://github.com/wiktordepina/mait-code/releases/tag/v0.92.3
 [0.92.2]: https://github.com/wiktordepina/mait-code/releases/tag/v0.92.2
