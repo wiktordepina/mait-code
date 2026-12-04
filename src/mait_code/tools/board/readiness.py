@@ -1,8 +1,8 @@
 """The readiness gate: may a card run to a pull request unattended?
 
-A card is eligible when the user has refined it fully, it has been through a
-design review that its current text postdates nothing of, and it is marked
-``auto``. The facts an unattended run depends on live in the card's
+A card is eligible when the user has refined it fully, it has a design-review
+record newer than its current text, and the user approved ``auto`` after both
+the last text change and the last review. The facts an unattended run depends on live in the card's
 description as bold-headed sections, which :func:`parse_sections` reads:
 
 * ``**Rubric**`` - one bullet per axis, ``Oracle: N - why``,
@@ -38,7 +38,6 @@ from mait_code.tools.board.columns import (
     BLOCKED_TAG,
     EPIC,
     REFINED,
-    STEP_DONE,
 )
 
 __all__ = [
@@ -63,9 +62,6 @@ SECTIONS: tuple[str, ...] = (RUBRIC, PATHS, STOP_RULES, TESTING_STRATEGY)
 
 #: The rubric's axes, in their written order.
 RUBRIC_AXES: tuple[str, ...] = ("Oracle", "Blast radius", "Reversibility")
-
-#: The playbook step whose completion records a design review.
-DESIGN_REVIEW_STEP = "design-review"
 
 _BOLD_ONLY = re.compile(r"^\*\*(.+?)\*\*$")
 _HEADING = re.compile(r"^#{1,6}\s")
@@ -165,8 +161,9 @@ def parse_paths(bullets: list[str]) -> dict[str, list[str]] | None:
     Returns ``None`` if a bullet isn't an ``Allowed:`` or ``Forbidden:`` line,
     a label appears twice, a line holds text outside its backticked globs
     (an unquoted glob would otherwise be dropped), or a glob isn't
-    repo-relative (absolute, or with a ``..`` part). Globs are the backticked spans of each line. Format only: a
-    glob as broad as ``**`` passes, since its breadth is a refinement choice.
+    repo-relative (absolute, or with a ``..`` part). Globs are the backticked
+    spans of each line. Format only: a glob as broad as ``**`` passes, since
+    its breadth is a refinement choice.
     """
     paths: dict[str, list[str]] = {}
     for bullet in bullets:
@@ -196,38 +193,52 @@ def _repo_relative(glob: str) -> bool:
     )
 
 
-def _review_finished(runs: list[dict]) -> str | None:
-    """When the latest done design-review step finished, across all runs."""
-    finished = [
-        step["finished_at"]
-        for run in runs
-        for step in run["steps"]
-        if step["name"] == DESIGN_REVIEW_STEP
-        and step["status"] == STEP_DONE
-        and step["finished_at"]
-    ]
-    return max(finished, default=None)
+def _after(later: str | None, earlier: str | None) -> bool:
+    """Whether timestamp *later* is strictly after *earlier* (``None``: never)."""
+    if later is None or earlier is None:
+        return False
+    return datetime.fromisoformat(later) > datetime.fromisoformat(earlier)
 
 
-def _check_review(card: dict, runs: list[dict], reasons: list[Reason]) -> None:
-    reviewed = _review_finished(runs)
+def _check_review(card: dict, reviewed: str | None, reasons: list[Reason]) -> None:
     if reviewed is None:
         reasons.append(
-            Reason(
-                "design_review_missing",
-                "no design-review step is marked done in any run",
-            )
+            Reason("design_review_missing", "the card has no design-review record")
         )
-        return
-    changed = card["content_updated_at"]
-    if changed is not None and datetime.fromisoformat(changed) > datetime.fromisoformat(
-        reviewed
-    ):
+    elif _after(card["content_updated_at"], reviewed):
         reasons.append(
             Reason(
                 "changed_after_review",
                 "the title, description or acceptance criteria changed after "
-                "the design review",
+                "the latest design review",
+            )
+        )
+
+
+def _check_approval(card: dict, reviewed: str | None, reasons: list[Reason]) -> None:
+    if card["autonomy"] != AUTONOMY_AUTO:
+        level = card["autonomy"] or "not set"
+        reasons.append(Reason("not_auto", f"autonomy is {level}, not auto"))
+        return
+    approved = card["autonomy_approved_at"]
+    if approved is None:
+        reasons.append(
+            Reason("auto_unapproved", "autonomy is auto but was never approved")
+        )
+        return
+    if _after(card["content_updated_at"], approved):
+        reasons.append(
+            Reason(
+                "changed_after_approval",
+                "the title, description or acceptance criteria changed after "
+                "auto was approved",
+            )
+        )
+    if _after(reviewed, approved):
+        reasons.append(
+            Reason(
+                "approved_before_review",
+                "auto was approved before the latest design review",
             )
         )
 
@@ -331,10 +342,10 @@ def check_card(conn: sqlite3.Connection, card_id: int) -> dict:
             )
         if not (card["acceptance_criteria"] or "").strip():
             reasons.append(Reason("acceptance_missing", "no acceptance criteria"))
-        _check_review(card, service.list_runs(conn, card_id), reasons)
-        if card["autonomy"] != AUTONOMY_AUTO:
-            level = card["autonomy"] or "not set"
-            reasons.append(Reason("not_auto", f"autonomy is {level}, not auto"))
+        records = service.get_design_reviews(conn, card_id)
+        reviewed = max((r["created_at"] for r in records), default=None)
+        _check_review(card, reviewed, reasons)
+        _check_approval(card, reviewed, reasons)
         _check_sections(card["description"], reasons)
         if BLOCKED_TAG in card["tags"]:
             reasons.append(Reason("blocked", "the card is tagged blocked"))

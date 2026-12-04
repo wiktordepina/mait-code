@@ -12,30 +12,48 @@ don't change the public surface. Everything is still in flux.
 
 ### Added
 
-- **Cards record an autonomy level.** `auto`, `assisted` or `manual`, set
-  with `--autonomy` on `refine` and `edit` (`none` clears it) and shown in
-  `show`, `export` and the board TUI. Refinement suggests one and you
-  confirm it.
+- **Cards record an autonomy level.** `auto`, `assisted` or `manual`, shown
+  in `show`, `export` and the board TUI. Refinement suggests one and you
+  confirm it. `refine` and `edit` set `assisted` and `manual` with
+  `--autonomy` (`none` clears it).
+- **`mc-tool-board approve N` is the only way to set `auto`.** It records
+  when you approved and from where (`cli` or `tui`), and `refine` and `edit`
+  refuse `--autonomy auto`. Install adds a `permissions.ask` rule for it to
+  `~/.claude/settings.json`, and no skill grants it, so Claude Code asks you
+  each time Claude runs it: the prompt is your approval. `A` on the board
+  TUI's card screen sets the level too, with a confirm for `auto`. Lowering
+  the level withdraws an approval.
+- **`mc-tool-board design-review record N`** stores a design review with its
+  report. `/design-review` writes one at the end of every review, standalone
+  or inside `/work`, and is the only skill granted the command. `show` lists
+  the records; `show --json` and exports carry the reports.
 - **`mc-tool-board gate N`, the readiness gate.** Says whether a card may run
   to a pull request unattended: exit 0 when it may, 3 when it may not, with
-  every failing reason and a stable code in `--json`. It needs a Refined
-  `auto` card with acceptance criteria, a Testing strategy, a design review
-  that postdates its last content change, and three new description
-  sections: `**Rubric**`, `**Paths**` and `**Stop rules**`.
+  every failing reason and a stable code in `--json`. It needs a Refined card
+  with acceptance criteria, a Testing strategy, three new description
+  sections (`**Rubric**`, `**Paths**` and `**Stop rules**`), a design-review
+  record newer than its last content change, and an approval of `auto`
+  newer than both. Refine, review, then approve last.
 - **The `/board` and `/work` skills write the new level and sections** at
-  refinement. `/work` step 1 no longer skips a refined card that has no
+  refinement, but never `auto`: an agreed `auto` is noted in a comment until
+  you approve it. `/work` step 1 no longer skips a refined card that has no
   autonomy level.
 
 ### Changed
 
-- **Board schema version 8.** Adds `cards.autonomy` and
-  `cards.content_updated_at`. A host that reads the board through
+- **Board schema version 9.** Adds `cards.autonomy`,
+  `cards.content_updated_at`, the approval columns and the
+  `card_design_reviews` table. A host that reads the board through
   `mait_code.remote` (maitre-d) refuses it with `SchemaMismatch` until it
   runs this release too, so upgrade both together.
 - **Edits made before the upgrade aren't tracked.** `content_updated_at`
   starts empty on existing cards, and the gate reads empty as "unchanged
-  since created". Design-review again any card that was reviewed and then
-  edited before upgrading, before it first runs unattended.
+  since created". No review is carried over from earlier runs either, so
+  design-review a card before its first unattended run.
+- **The `ask` rule arrives on the second `mait-code update`.** `update` runs
+  the installed version's code, so the release that adds the rule only
+  writes it the next time you update. Until then, `approve` run by Claude
+  may run sandboxed with no prompt; run `mait-code update` twice.
 
 ## [0.93.0] — 2026-11-27
 

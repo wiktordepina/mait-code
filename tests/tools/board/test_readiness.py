@@ -2,7 +2,8 @@
 
 Covers migration 8's columns, ``--autonomy`` on ``refine`` and ``edit``, the
 ``content_updated_at`` stamp, the section parser's format rules, one test per
-reason code, and the ``gate`` command's exit codes and JSON.
+reason code, and the ``gate`` command's exit codes and JSON. Approval and
+design-review records are in ``test_provenance.py``.
 """
 
 import argparse
@@ -42,20 +43,17 @@ Make the widget faster.
 
 
 def _ready_card(conn: sqlite3.Connection, description: str = READY_DESCRIPTION) -> int:
-    """A card that passes the gate: refined, auto, reviewed, every section."""
+    """A card that passes the gate: refined, reviewed, approved, every section."""
     cid = service.add_card(conn, project=TEST_PROJECT, title="ready")
-    service.refine_card(
-        conn, cid, description=description, acceptance="- [ ] fast", autonomy="auto"
-    )
+    service.refine_card(conn, cid, description=description, acceptance="- [ ] fast")
     _review(conn, cid)
     return cid
 
 
 def _review(conn: sqlite3.Connection, cid: int) -> None:
-    """Record a run whose design-review step is done, then end it."""
-    service.start_run(conn, cid, "work", ["refine", "design-review", "implement"])
-    service.set_step(conn, cid, "design-review", "done")
-    service.end_run(conn, cid)
+    """Record a design review, then approve auto: the order the gate needs."""
+    service.record_design_review(conn, cid, "review report", author="claude")
+    service.approve_card(conn, cid, via="cli")
 
 
 def _codes(conn: sqlite3.Connection, cid: int) -> list[str]:
@@ -112,8 +110,8 @@ def test_refine_sets_and_keeps_autonomy(mock_conn):
 def test_edit_sets_and_clears_autonomy(mock_conn):
     cid = service.add_card(mock_conn, project=TEST_PROJECT, title="c")
     edit = dict(id=cid, title=None, description=None, priority=None, acceptance=None)
-    cmd_edit(_ns(**edit, project=None, parent=None, autonomy="auto"))
-    assert service.get_card(mock_conn, cid)["autonomy"] == "auto"
+    cmd_edit(_ns(**edit, project=None, parent=None, autonomy="assisted"))
+    assert service.get_card(mock_conn, cid)["autonomy"] == "assisted"
     cmd_edit(_ns(**edit, project=None, parent=None, autonomy="none"))
     assert service.get_card(mock_conn, cid)["autonomy"] is None
 
@@ -172,7 +170,7 @@ def test_refine_stamps_a_content_change(board_db):
 
 def test_unrelated_and_unchanged_edits_leave_the_stamp(board_db):
     cid = service.add_card(board_db, project=TEST_PROJECT, title="c", description="d")
-    service.edit_card(board_db, cid, priority="high", autonomy="auto")
+    service.edit_card(board_db, cid, priority="high", autonomy="assisted")
     # The TUI saves every field, so the same text must not count as a change.
     service.edit_card(board_db, cid, title="c", description="d")
     service.refine_card(board_db, cid, description="d")
@@ -336,48 +334,36 @@ def test_acceptance_missing(board_db):
 
 def test_design_review_missing(board_db):
     cid = service.add_card(board_db, project=TEST_PROJECT, title="c")
-    service.refine_card(
-        board_db, cid, description=READY_DESCRIPTION, acceptance="a", autonomy="auto"
-    )
+    service.refine_card(board_db, cid, description=READY_DESCRIPTION, acceptance="a")
+    service.approve_card(board_db, cid, via="cli")
     assert _codes(board_db, cid) == ["design_review_missing"]
 
 
-def test_skipped_design_review_does_not_count(board_db):
+def test_done_run_step_without_a_record_does_not_count(board_db):
+    """Marking a playbook step done is progress, not proof of a review."""
     cid = service.add_card(board_db, project=TEST_PROJECT, title="c")
-    service.refine_card(
-        board_db, cid, description=READY_DESCRIPTION, acceptance="a", autonomy="auto"
-    )
-    service.start_run(board_db, cid, "work", ["design-review"])
-    service.set_step(board_db, cid, "design-review", "skipped", reason="docs")
-    assert _codes(board_db, cid) == ["design_review_missing"]
-
-
-def test_open_run_review_counts(board_db):
-    cid = service.add_card(board_db, project=TEST_PROJECT, title="c")
-    service.refine_card(
-        board_db, cid, description=READY_DESCRIPTION, acceptance="a", autonomy="auto"
-    )
+    service.refine_card(board_db, cid, description=READY_DESCRIPTION, acceptance="a")
     service.start_run(board_db, cid, "work", ["design-review", "implement"])
     service.set_step(board_db, cid, "design-review", "done")
-    assert readiness.check_card(board_db, cid)["eligible"]
+    service.approve_card(board_db, cid, via="cli")
+    assert _codes(board_db, cid) == ["design_review_missing"]
 
 
 def test_changed_after_review(board_db):
     cid = _ready_card(board_db)
     service.edit_card(board_db, cid, description=READY_DESCRIPTION + "\nMore.")
-    assert _codes(board_db, cid) == ["changed_after_review"]
+    assert _codes(board_db, cid) == ["changed_after_review", "changed_after_approval"]
 
 
 def test_title_change_after_review(board_db):
     cid = _ready_card(board_db)
     service.edit_card(board_db, cid, title="a wider scope")
-    assert _codes(board_db, cid) == ["changed_after_review"]
+    assert _codes(board_db, cid) == ["changed_after_review", "changed_after_approval"]
 
 
-def test_autonomy_or_priority_change_after_review_is_not_a_content_change(board_db):
+def test_priority_change_after_review_is_not_a_content_change(board_db):
     cid = _ready_card(board_db)
-    service.edit_card(board_db, cid, autonomy="assisted")
-    service.edit_card(board_db, cid, autonomy="auto", priority="high")
+    service.edit_card(board_db, cid, priority="high")
     assert readiness.check_card(board_db, cid)["eligible"]
 
 
@@ -464,11 +450,13 @@ def test_review_comparison_parses_timestamps(board_db):
     # As strings "...00Z" sorts after "...00.500000+00:00", though it is the
     # earlier instant: the gate must compare times, not text.
     board_db.execute(
-        "UPDATE card_run_steps SET finished_at = '2026-12-03T10:00:00.500000+00:00' "
-        "WHERE name = 'design-review'"
+        "UPDATE card_design_reviews SET created_at = "
+        "'2026-12-03T10:00:00.500000+00:00' WHERE card_id = ?",
+        (cid,),
     )
     board_db.execute(
-        "UPDATE cards SET content_updated_at = '2026-12-03T10:00:00Z' WHERE id = ?",
+        "UPDATE cards SET content_updated_at = '2026-12-03T10:00:00Z', "
+        "autonomy_approved_at = '2026-12-03T10:00:01Z' WHERE id = ?",
         (cid,),
     )
     assert readiness.check_card(board_db, cid)["eligible"]

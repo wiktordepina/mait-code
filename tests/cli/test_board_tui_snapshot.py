@@ -15,6 +15,7 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
+from textual.widgets import Select
 
 import mait_code.tui.banner as banner_mod
 from mait_code.cli._board_tui import BoardApp
@@ -347,17 +348,26 @@ def test_detail_snapshot(snap_compare, tmp_path: Path) -> None:
     )
 
 
-def test_detail_autonomy_snapshot(snap_compare, tmp_path: Path) -> None:
-    """Lock the meta line with an autonomy level set: it reads
-    ``autonomy: auto`` after the priority chip."""
-    db_path = tmp_path / "board.db"
+def _seed_approved(db_path: Path) -> None:
+    """The detail card, approved for auto at a fixed time."""
     _seed_detail(db_path)
     conn = get_connection(db_path)
     try:
         (cid,) = conn.execute("SELECT id FROM cards").fetchone()
-        service.edit_card(conn, cid, autonomy="auto")
+        service.approve_card(conn, cid, via="cli")
+        conn.execute(
+            "UPDATE cards SET autonomy_approved_at = '2026-12-04T10:12:00+00:00'"
+        )
+        conn.commit()
     finally:
         conn.close()
+
+
+def test_detail_autonomy_snapshot(snap_compare, tmp_path: Path) -> None:
+    """Lock the meta line with an approved autonomy level: it reads
+    ``autonomy: auto (approved via cli, <when>)`` after the priority chip."""
+    db_path = tmp_path / "board.db"
+    _seed_approved(db_path)
 
     async def run_before(pilot) -> None:
         pilot.app._focus_status("refined")
@@ -703,6 +713,47 @@ def test_card_edit_snapshot(snap_compare, tmp_path: Path) -> None:
         await pilot.press("enter")
         await pilot.pause()
         await pilot.press("e")
+        await pilot.pause()
+
+    assert snap_compare(
+        BoardApp(db_path=db_path),
+        run_before=run_before,
+        terminal_size=(120, 40),
+    )
+
+
+def test_autonomy_picker_snapshot(snap_compare, tmp_path: Path) -> None:
+    """``A`` on the card screen opens the autonomy picker on the current level."""
+    db_path = tmp_path / "board.db"
+    _seed_approved(db_path)
+
+    async def run_before(pilot) -> None:
+        pilot.app._focus_status("refined")
+        await pilot.press("enter")
+        await pilot.pause()
+        await pilot.press("A")
+        await pilot.pause()
+
+    assert snap_compare(
+        BoardApp(db_path=db_path),
+        run_before=run_before,
+        terminal_size=(120, 40),
+    )
+
+
+def test_autonomy_approval_confirm_snapshot(snap_compare, tmp_path: Path) -> None:
+    """Setting ``auto`` from the picker asks for the user's approval first."""
+    db_path = tmp_path / "board.db"
+    _seed_detail(db_path)
+
+    async def run_before(pilot) -> None:
+        pilot.app._focus_status("refined")
+        await pilot.press("enter")
+        await pilot.pause()
+        await pilot.press("A")
+        await pilot.pause()
+        pilot.app.screen.query_one("#autonomy-select", Select).value = "auto"
+        await pilot.click("#autonomy-set")
         await pilot.pause()
 
     assert snap_compare(

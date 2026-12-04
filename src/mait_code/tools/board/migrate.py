@@ -166,6 +166,24 @@ MIGRATIONS: list[tuple[int, str, MigrationBody]] = [
             "ALTER TABLE cards ADD COLUMN content_updated_at TEXT",
         ],
     ),
+    (
+        9,
+        "Add the auto approval stamp and card_design_reviews (gate provenance)",
+        [
+            "ALTER TABLE cards ADD COLUMN autonomy_approved_at TEXT",
+            "ALTER TABLE cards ADD COLUMN autonomy_approved_via TEXT "
+            "CHECK (autonomy_approved_via IN ('cli', 'tui'))",
+            """CREATE TABLE IF NOT EXISTS card_design_reviews (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                card_id INTEGER NOT NULL REFERENCES cards(id) ON DELETE CASCADE,
+                author TEXT NOT NULL,
+                body TEXT NOT NULL CHECK (length(trim(body)) > 0),
+                created_at TEXT NOT NULL
+            )""",
+            "CREATE INDEX IF NOT EXISTS idx_card_design_reviews_card "
+            "ON card_design_reviews(card_id)",
+        ],
+    ),
 ]
 
 

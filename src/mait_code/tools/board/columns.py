@@ -48,6 +48,12 @@ AUTONOMY_ASSISTED = "assisted"
 AUTONOMY_MANUAL = "manual"
 AUTONOMY_LEVELS: tuple[str, ...] = (AUTONOMY_AUTO, AUTONOMY_ASSISTED, AUTONOMY_MANUAL)
 
+#: ``cards.autonomy_approved_via`` values: the surface through which the user
+#: approved ``auto``.
+APPROVAL_CLI = "cli"
+APPROVAL_TUI = "tui"
+APPROVAL_SURFACES: tuple[str, ...] = (APPROVAL_CLI, APPROVAL_TUI)
+
 #: Columns in left-to-right board order. ``archived`` is a hidden state and is
 #: deliberately excluded.
 BOARD_ORDER: tuple[str, ...] = (BACKLOG, REFINED, IN_PROGRESS, IN_REVIEW, DONE)
@@ -94,6 +100,9 @@ def label(status: str) -> str:
 
 __all__ = [
     "ALL_STATUSES",
+    "APPROVAL_CLI",
+    "APPROVAL_SURFACES",
+    "APPROVAL_TUI",
     "ARCHIVED",
     "AUTONOMY_ASSISTED",
     "AUTONOMY_AUTO",

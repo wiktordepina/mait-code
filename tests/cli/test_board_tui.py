@@ -2279,3 +2279,47 @@ class TestExport:
 
         _run(scenario)
         assert not (tmp_path / f"card-{ids['card']}.md").exists()
+
+
+class TestAutonomy:
+    """``A`` on the card screen: auto goes through a confirm and approves."""
+
+    def _pick(self, board_path: Path, level: str, *, confirm: bool | None):
+        ids = _seed(board_path, [{"title": "card", "status": REFINED}])
+
+        async def scenario():
+            app = BoardApp(db_path=board_path)
+            async with app.run_test() as pilot:
+                await pilot.pause()
+                app._focus_status(REFINED)
+                await pilot.press("enter")
+                await pilot.pause()
+                await pilot.press("A")
+                await pilot.pause()
+                app.screen.query_one("#autonomy-select", Select).value = level
+                await pilot.click("#autonomy-set")
+                await pilot.pause()
+                if confirm is not None:
+                    await pilot.click("#yes" if confirm else "#no")
+                    await pilot.pause()
+
+        _run(scenario)
+        conn = get_connection(board_path)
+        try:
+            return service.get_card(conn, ids["card"])
+        finally:
+            conn.close()
+
+    def test_confirmed_auto_is_approved_via_tui(self, board_path: Path) -> None:
+        card = self._pick(board_path, "auto", confirm=True)
+        assert card["autonomy"] == "auto"
+        assert card["autonomy_approved_via"] == "tui"
+
+    def test_declined_auto_changes_nothing(self, board_path: Path) -> None:
+        card = self._pick(board_path, "auto", confirm=False)
+        assert card["autonomy"] is None
+        assert card["autonomy_approved_at"] is None
+
+    def test_other_levels_need_no_confirm(self, board_path: Path) -> None:
+        card = self._pick(board_path, "manual", confirm=None)
+        assert card["autonomy"] == "manual"

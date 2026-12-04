@@ -442,6 +442,8 @@ MUTATING_INVOCATIONS: tuple[str, ...] = (
     "mc-tool-board review 3 --pr x",
     "mc-tool-board complete 3 --summary done",
     "mc-tool-board remove 3",
+    "mc-tool-board approve 3",
+    "mc-tool-board design-review record 3 --body x",
     "mc-tool-board archive 3",
     "mc-tool-board edit 3 --title x",
     "mc-tool-memory entities merge 1 2",

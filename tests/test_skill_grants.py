@@ -26,6 +26,7 @@ SKILLS_DIR = Path(__file__).resolve().parent.parent / "skills"
 #: irreversible, or simply outside every skill's remit.
 FORBIDDEN = {
     "mc-tool-board remove 3": "destructive and unrecoverable by the board's own docs",
+    "mc-tool-board approve 3": "sets a card to run unattended; always the user's call",
     "mc-tool-memory delete 3": "irreversible memory deletion",
     "mc-tool-memory reindex": "rebuilds the whole index",
     "mc-tool-memory restore": "overwrites the store",
@@ -118,3 +119,19 @@ def test_ungranted_skills_have_no_allowed_tools(skill: str) -> None:
     ``Bash(rg:*)`` grant would also permit ``rg --pre <cmd>``."""
     frontmatter = (SKILLS_DIR / skill / "SKILL.md").read_text().split("---")[1]
     assert "allowed-tools" not in frontmatter
+
+
+#: Commands only their owning skill may grant, mapped to that skill. A
+#: design-review record is what the readiness gate trusts, so any other skill
+#: holding it could stand in for a review that never ran.
+OWNED = {"mc-tool-board design-review record 3 --body x": "design-review"}
+
+
+@pytest.mark.parametrize("command", sorted(OWNED))
+def test_owned_commands_are_granted_only_by_their_skill(command: str) -> None:
+    granting = sorted(
+        skill
+        for skill, patterns in GRANTS.items()
+        if any(perms.matches_command(p, command) for p in patterns)
+    )
+    assert granting == [OWNED[command]]

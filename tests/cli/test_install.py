@@ -467,3 +467,51 @@ class TestSettingsFileIO:
         with pytest.raises(OSError, match="disk full"):
             write_claude_settings(f, {"theme": "dark"})
         assert not list(tmp_path.glob("settings.json.*.tmp"))
+
+
+class TestAskRules:
+    """``permissions.ask`` rules that keep ``approve`` behind a prompt."""
+
+    def test_merge_adds_the_ask_rules(self) -> None:
+        from mait_code.cli._settings import MAIT_CODE_ASK_RULES
+
+        result = merge_settings({}, {}, user_settings={})
+        assert result["permissions"]["ask"] == list(MAIT_CODE_ASK_RULES)
+        assert "Bash(mc-tool-board approve:*)" in MAIT_CODE_ASK_RULES
+
+    def test_merge_keeps_the_users_permissions(self) -> None:
+        dst = {
+            "permissions": {
+                "allow": ["Bash(ls:*)"],
+                "ask": ["Bash(git push:*)"],
+                "defaultMode": "default",
+            }
+        }
+        result = merge_settings({}, dst, user_settings={})
+        assert result["permissions"]["allow"] == ["Bash(ls:*)"]
+        assert result["permissions"]["defaultMode"] == "default"
+        assert result["permissions"]["ask"] == [
+            "Bash(git push:*)",
+            "Bash(mc-tool-board approve:*)",
+        ]
+
+    def test_merge_is_idempotent(self) -> None:
+        once = merge_settings({}, {}, user_settings={})
+        twice = merge_settings({}, once, user_settings={})
+        assert twice["permissions"]["ask"] == once["permissions"]["ask"]
+
+    def test_unmerge_removes_only_ours(self) -> None:
+        merged = merge_settings(
+            {},
+            {"permissions": {"ask": ["Bash(git push:*)"], "allow": ["Bash(ls:*)"]}},
+            user_settings={},
+        )
+        cleaned = unmerge_settings(merged)
+        assert cleaned["permissions"] == {
+            "ask": ["Bash(git push:*)"],
+            "allow": ["Bash(ls:*)"],
+        }
+
+    def test_unmerge_drops_an_emptied_permissions_section(self) -> None:
+        cleaned = unmerge_settings(merge_settings({}, {}, user_settings={}))
+        assert "permissions" not in cleaned

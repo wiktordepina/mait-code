@@ -29,7 +29,9 @@ from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 
 from mait_code.tools.board.columns import (
+    APPROVAL_SURFACES,
     ARCHIVED,
+    AUTONOMY_AUTO,
     AUTONOMY_LEVELS,
     BACKLOG,
     BLOCKED_TAG,
@@ -54,6 +56,7 @@ from mait_code.tools.board.columns import (
 from mait_code.tools.board.sessions import SessionRef, pid_alive
 
 __all__ = [
+    "ApprovalRequired",
     "CardClosed",
     "CardNotFound",
     "EpicOrigin",
@@ -66,6 +69,7 @@ __all__ = [
     "add_link",
     "add_reference",
     "add_tag",
+    "approve_card",
     "archive_card",
     "bind_session",
     "block_card",
@@ -78,6 +82,7 @@ __all__ = [
     "epic_without_open_members",
     "get_card",
     "get_comments",
+    "get_design_reviews",
     "get_epic",
     "get_run",
     "list_cards",
@@ -89,6 +94,7 @@ __all__ = [
     "move_card",
     "next_refined",
     "promote_epic",
+    "record_design_review",
     "prune_stale_bindings",
     "rebind_pid",
     "refine_card",
@@ -112,7 +118,8 @@ _PRIORITY_ORDER = "CASE priority WHEN 'high' THEN 0 WHEN 'medium' THEN 1 ELSE 2 
 _CARD_COLS = (
     "id, project, title, description, acceptance_criteria, status, priority, "
     "completion_summary, created_at, updated_at, completed_at, created_by, "
-    "kind, parent_id, autonomy, content_updated_at"
+    "kind, parent_id, autonomy, content_updated_at, "
+    "autonomy_approved_at, autonomy_approved_via"
 )
 _CARD_KEYS = (
     "id",
@@ -131,6 +138,8 @@ _CARD_KEYS = (
     "parent_id",
     "autonomy",
     "content_updated_at",
+    "autonomy_approved_at",
+    "autonomy_approved_via",
 )
 #: Indices into a ``_CARD_COLS`` row.
 _TITLE = 2
@@ -169,6 +178,21 @@ class CardClosed(Exception):
         super().__init__(f"card #{card_id} is {status}; only open cards bind")
         self.card_id = card_id
         self.status = status
+
+
+class ApprovalRequired(ValueError):
+    """Raised when ``auto`` is set through a path other than :func:`approve_card`.
+
+    ``auto`` lets a card run to a pull request unattended, so only the user's
+    explicit approval may set it, never an ordinary edit.
+    """
+
+    def __init__(self, card_id: int) -> None:
+        super().__init__(
+            f"card #{card_id}: 'auto' needs your approval; "
+            f"set it with 'mc-tool-board approve {card_id}'"
+        )
+        self.card_id = card_id
 
 
 class RelationError(ValueError):
@@ -236,11 +260,23 @@ def _now() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
-def _check_autonomy(autonomy: str | None) -> None:
+def _autonomy_fields(card_id: int, autonomy: str | None) -> dict[str, str | None]:
+    """The columns an edit to *autonomy* writes: the level, approval cleared.
+
+    Raises :class:`ApprovalRequired` for ``auto``, which only
+    :func:`approve_card` sets, and :class:`ValueError` for an unknown level.
+    """
     if autonomy is not None and autonomy not in AUTONOMY_LEVELS:
         raise ValueError(
             f"autonomy must be one of {', '.join(AUTONOMY_LEVELS)}, not {autonomy!r}"
         )
+    if autonomy == AUTONOMY_AUTO:
+        raise ApprovalRequired(card_id)
+    return {
+        "autonomy": autonomy,
+        "autonomy_approved_at": None,
+        "autonomy_approved_via": None,
+    }
 
 
 def _content_changed(row: Sequence, fields: dict) -> bool:
@@ -1415,13 +1451,14 @@ def refine_card(
 ) -> None:
     """Move a card to ``refined``, optionally setting description/acceptance.
 
-    *autonomy* sets the card's autonomy level, or clears it with ``None``;
-    leave it out to keep the current one. A changed description or
-    acceptance stamps ``content_updated_at``, as a title change does in
-    :func:`edit_card`.
+    *autonomy* sets the card's autonomy level, or clears it with ``None``,
+    and withdraws any approval; leave it out to keep the current one. A
+    changed description or acceptance stamps ``content_updated_at``, as a
+    title change does in :func:`edit_card`.
 
     Keeps the card's session bindings: a session may refine the card it is
-    working on. Raises :class:`CardNotFound` if the id is unknown and
+    working on. Raises :class:`CardNotFound` if the id is unknown,
+    :class:`ApprovalRequired` for ``auto`` (see :func:`approve_card`) and
     :class:`ValueError` for an unknown autonomy level.
     """
     now = _now()
@@ -1431,8 +1468,7 @@ def refine_card(
     if acceptance is not None:
         fields["acceptance_criteria"] = acceptance
     if autonomy is not _Unchanged.KEEP:
-        _check_autonomy(autonomy)
-        fields["autonomy"] = autonomy
+        fields.update(_autonomy_fields(card_id, autonomy))
     row = _require_row(conn, card_id)
     if _content_changed(row, fields):
         fields["content_updated_at"] = now
@@ -1536,6 +1572,75 @@ def add_comment(
     conn.commit()
 
 
+def approve_card(conn: sqlite3.Connection, card_id: int, *, via: str) -> None:
+    """Set a card's autonomy to ``auto`` on the user's approval.
+
+    The only way to set ``auto``: it stamps when, and through which surface
+    (*via*, one of :data:`APPROVAL_SURFACES`), the approval was given. The
+    readiness gate trusts ``auto`` only while that stamp is newer than the
+    card's content and its latest design review, so re-approving after either
+    changes is how a card becomes eligible again.
+
+    Raises :class:`CardNotFound` if the id is unknown, :class:`RelationError`
+    for an epic, :class:`CardClosed` for a card that is ``done`` or
+    ``archived``, and :class:`ValueError` for an unknown *via*.
+    """
+    if via not in APPROVAL_SURFACES:
+        raise ValueError(
+            f"via must be one of {', '.join(APPROVAL_SURFACES)}, not {via!r}"
+        )
+    with _write_lock(conn):
+        row = _require_row(conn, card_id)
+        if row[_KIND] == EPIC:
+            raise RelationError(f"#{card_id} is an epic; epics are never worked")
+        if row[_STATUS] in (DONE, ARCHIVED):
+            raise CardClosed(card_id, row[_STATUS])
+        now = _now()
+        conn.execute(
+            "UPDATE cards SET autonomy = ?, autonomy_approved_at = ?, "
+            "autonomy_approved_via = ?, updated_at = ? WHERE id = ?",
+            (AUTONOMY_AUTO, now, via, now, card_id),
+        )
+
+
+def record_design_review(
+    conn: sqlite3.Connection, card_id: int, body: str, *, author: str = "me"
+) -> None:
+    """Record that card *card_id* had a design review, with its report.
+
+    The readiness gate accepts a design review only from one of these records,
+    newer than the card's content. *body* is the review as delivered (the
+    reviewer's report and the decision on each finding), kept so a later
+    reader can judge it.
+
+    Raises :class:`CardNotFound` if the id is unknown, :class:`RelationError`
+    for an epic and :class:`ValueError` for a blank body.
+    """
+    if not body.strip():
+        raise ValueError("a design review record needs a body")
+    with _write_lock(conn):
+        row = _require_row(conn, card_id)
+        if row[_KIND] == EPIC:
+            raise RelationError(f"#{card_id} is an epic; epics aren't reviewed")
+        now = _now()
+        conn.execute(
+            "INSERT INTO card_design_reviews (card_id, author, body, created_at) "
+            "VALUES (?, ?, ?, ?)",
+            (card_id, author, body, now),
+        )
+        conn.execute("UPDATE cards SET updated_at = ? WHERE id = ?", (now, card_id))
+
+
+def get_design_reviews(conn: sqlite3.Connection, card_id: int) -> list[dict]:
+    """Return a card's design-review records, oldest first."""
+    rows = conn.execute(
+        "SELECT author, body, created_at FROM card_design_reviews "
+        "WHERE card_id = ? ORDER BY id",
+        (card_id,),
+    ).fetchall()
+    return [{"author": a, "body": b, "created_at": c} for a, b, c in rows]
+
+
 def edit_card(
     conn: sqlite3.Connection,
     card_id: int,
@@ -1546,7 +1651,8 @@ def edit_card(
     """Update arbitrary card columns, bumping ``updated_at``.
 
     Pass column names as keyword arguments (e.g. ``title=..``,
-    ``acceptance_criteria=..``); ``autonomy=None`` clears the autonomy level.
+    ``acceptance_criteria=..``); ``autonomy=None`` clears the autonomy level,
+    and any autonomy change withdraws the card's approval.
     A changed title, description or acceptance stamps ``content_updated_at``.
     *parent_id* moves the card into that epic, or out of any with ``None``;
     leave it out to keep the current one. Every
@@ -1557,22 +1663,24 @@ def edit_card(
     :class:`CardNotFound` if the id (or *parent_id*) is unknown and
     :class:`RelationError` for ``kind``, a *parent_id* that breaks the rules
     of :func:`set_parent`, or a ``project`` that would move a card to
-    :data:`EPIC_PROJECT` or an epic off it, and :class:`ValueError` for an
-    unknown autonomy level; a no-op (no fields) is the caller's concern.
+    :data:`EPIC_PROJECT` or an epic off it, :class:`ApprovalRequired` for
+    ``autonomy="auto"`` (see :func:`approve_card`), and :class:`ValueError`
+    for an unknown autonomy level; a no-op (no fields) is the caller's concern.
     """
     with _write_lock(conn):
         row = _require_row(conn, card_id)
         if "kind" in fields:
             raise RelationError("kind can't be edited directly")
+        approval: dict[str, str | None] = {}
         if "autonomy" in fields:
-            _check_autonomy(fields["autonomy"])
+            approval = _autonomy_fields(card_id, fields["autonomy"])
         if "project" in fields:
             if row[_KIND] == EPIC:
                 if fields["project"] != EPIC_PROJECT:
                     raise RelationError(f"#{card_id} is an epic and has no project")
             else:
                 _check_card_project(fields["project"])
-        values: dict[str, object] = dict(fields)
+        values: dict[str, object] = {**fields, **approval}
         if parent_id is not _Unchanged.KEEP:
             _check_parent(conn, row, parent_id)
             values["parent_id"] = parent_id
