@@ -105,7 +105,7 @@ A playbook skill records where a card is in its run; you only drive these when a
 - `mc-tool-board run step N <position|name> <pending|in_progress|done|skipped|paused> [--reason ...]`. A skip needs `--reason` and the board adds the card comment itself - don't post another. Only one step can be in progress.
 - `mc-tool-board run end N` once the playbook has reported on the run; nothing ends it automatically except completing, archiving or promoting the card.
 - `mc-tool-board run show N [--json]` for the open run; `show` includes it too. Add `--all` for every run on the card, ended ones included, newest first - how earlier attempts went.
-- A run's **decision log** holds the choices the playbook made in place of asking: `mc-tool-board decision add N --step S --category C --choice "..."` while the run is open, read with `mc-tool-board decision list N [--open] [--step S] [--all] [--json]` (the open run's log, else the latest run's). `mc-tool-board decision resolve N D<k> accepted|overridden|amended [--note ...]`, or `resolve N --all-open accepted`, records the user's verdict: run it only on their word. No skill grants it, so its prompt is their sign-off.
+- A run's **decision log** holds the choices the playbook made in place of asking: `mc-tool-board decision add N --step S --category C --choice "..."` while the run is open, read with `mc-tool-board decision list N [--open] [--step S] [--all] [--json]` (the open run's log, else the latest run's). `mc-tool-board decision resolve N D<k> accepted|overridden|amended [--note ...]`, or `resolve N --all-open accepted`, records the user's verdict: run it only on their word. No skill grants it, so it always prompts. Add `--run ID` (from `list --all`) to settle an earlier run's decisions.
 
 ### Viewing
 

@@ -465,3 +465,50 @@ def test_epic_and_board_exports_leave_decisions_out(monkeypatch):
         _add(conn, cid)
         board = json.loads(export.export_board(conn, fmt=export.JSON))
     assert all("decisions" not in card for card in board)
+
+
+def test_resolve_reaches_a_replaced_run(board_db: sqlite3.Connection):
+    cid = _card(board_db)
+    _add(board_db, cid, "left open")
+    old_run = _log(board_db, cid)["run"]["id"]
+    service.start_run(board_db, cid, "work", STEPS, replace=True)
+    _add(board_db, cid, "current")
+
+    service.resolve_decision(
+        board_db, cid, 1, DECISION_OVERRIDDEN, note="dropped", run_id=old_run
+    )
+    assert service.accept_open_decisions(board_db, cid, run_id=old_run) == 0
+    (old,) = (
+        g for g in service.list_decisions(board_db, cid) if g["run"]["id"] == old_run
+    )
+    assert old["decisions"][0]["status"] == DECISION_OVERRIDDEN
+    assert _log(board_db, cid)["decisions"][0]["status"] == DECISION_OPEN
+
+
+def test_resolve_refuses_another_cards_run(board_db: sqlite3.Connection):
+    cid = _card(board_db)
+    other = _card(board_db)
+    other_run = _log(board_db, other)["run"]["id"]
+    with pytest.raises(service.DecisionRefused, match=f"no run {other_run}"):
+        service.resolve_decision(board_db, cid, 1, DECISION_ACCEPTED, run_id=other_run)
+    with pytest.raises(service.DecisionRefused, match=f"no run {other_run}"):
+        service.accept_open_decisions(board_db, cid, run_id=other_run)
+
+
+def test_cli_resolve_with_run(monkeypatch, capsys):
+    cid = _cli_card()
+    with connection() as conn:
+        _add(conn, cid)
+        old_run = _log(conn, cid)["run"]["id"]
+        service.start_run(conn, cid, "work", STEPS, replace=True)
+    _main(
+        monkeypatch,
+        "decision",
+        "resolve",
+        str(cid),
+        "--all-open",
+        "accepted",
+        "--run",
+        str(old_run),
+    )
+    assert capsys.readouterr().out == f"Card #{cid}: accepted 1 open decision(s).\n"

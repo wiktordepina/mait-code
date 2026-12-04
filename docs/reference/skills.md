@@ -345,9 +345,9 @@ so the board, the TUI and the companion mod's step row show where it is:
   a name, a scope call, a follow-up worth a card) goes in the run's
   [decision log](../board.md#the-decision-log) as it's made, so it survives
   `/clear`. Your live verdicts on review findings are logged as already
-  accepted. Before the push question, step 8 puts every open decision to
-  you: accept all, override or amend any by ID, and approve or drop each
-  proposed card. An override that changes code is committed first, and the
+  accepted. Before the push question, step 8 shows you the whole log and
+  puts every open decision to you: accept all, override or amend any by ID
+  (settled ones included), and approve or drop each proposed card. An override that changes code is committed first, and the
   review repeats until nothing is open. The PR body ends with a Decisions
   section.
 - **Raising the PR.** One yes covers the push and the PR. The PR is raised

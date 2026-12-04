@@ -106,8 +106,13 @@ mc-tool-board decision add N --step <step> --category <category> --choice "<what
 - **Reading it:** `mc-tool-board decision list N` (`--step S`, `--open`,
   `--json`). It shows the open run's log, else the latest run's.
 - **Resolving is the user's call.** `decision resolve` isn't granted to this
-  skill or any other: its permission prompt is the user's sign-off. Run it
-  only in step 8's decisions review, on the user's verdict.
+  skill or any other, so every resolution prompts. Run it only in step 8's
+  decisions review, on the user's verdict. `--decided-by user` is only for a
+  choice the user actually made in this session: `add` is granted, so nothing
+  but this rule stops a run from claiming one, which is why step 8 shows the
+  settled decisions too.
+- **An earlier run's open decisions** (after `run start --replace`) are listed
+  by `decision list N --all` and resolved with `decision resolve ... --run ID`.
 
 ## Starting
 
@@ -247,14 +252,17 @@ deploy they own) pauses the step with what they need to do as the reason.
 
 ## Step 8: `raise-pr`
 
-1. **Review the decisions** (`mc-tool-board decision list N --open`). List
-   every open decision, grouped by category, with its ID, choice and
-   reasoning, and the proposed cards. The user can accept all, override or
-   amend any by ID, and approve or drop each proposed card. Then, on their
-   word:
+1. **Review the decisions** (`mc-tool-board decision list N`). Show the
+   whole log, grouped by category. List every open decision with its ID,
+   choice and reasoning, and the proposed cards. Then list the settled ones
+   (logged as the user's at the time) compactly, one line each, so nothing
+   is settled without the user seeing it. The user can accept all, override
+   or amend any by ID, settled ones included, and approve or drop each
+   proposed card. Then, on their word:
    - an approved proposed card is added with
      `mc-tool-board add "<title>" --from N`, and resolved `accepted` with the
-     note "added as #<new id>"; a dropped one is resolved `overridden`;
+     note "added as #<new id>"; a dropped one is resolved
+     `overridden --note "dropped"`;
    - an override or amendment is resolved with
      `mc-tool-board decision resolve N D<k> overridden|amended --note "<how>"`;
    - once the user accepts the rest,

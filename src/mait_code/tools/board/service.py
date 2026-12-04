@@ -1349,6 +1349,25 @@ def _decision_run_row(conn: sqlite3.Connection, card_id: int) -> tuple | None:
     ).fetchone()
 
 
+def _target_run_id(conn: sqlite3.Connection, card_id: int, run_id: int | None) -> int:
+    """The run a resolution applies to: *run_id* if given, else the default log's.
+
+    Raises :class:`DecisionRefused` for a *run_id* that isn't one of the
+    card's runs, or a card with no runs.
+    """
+    if run_id is not None:
+        owned = conn.execute(
+            "SELECT 1 FROM card_runs WHERE id = ? AND card_id = ?", (run_id, card_id)
+        ).fetchone()
+        if owned is None:
+            raise DecisionRefused(f"card #{card_id} has no run {run_id}")
+        return run_id
+    run_row = _decision_run_row(conn, card_id)
+    if run_row is None:
+        raise DecisionRefused(f"card #{card_id} has no runs, so no decisions")
+    return run_row[0]
+
+
 def _decision_group(conn: sqlite3.Connection, run_row: tuple) -> dict:
     run_id, playbook, started_at, ended_at = run_row
     rows = conn.execute(
@@ -1504,17 +1523,20 @@ def resolve_decision(
     status: str,
     *,
     note: str | None = None,
+    run_id: int | None = None,
 ) -> None:
     """Record the user's verdict on decision *seq* of the card's decision log.
 
-    The log is the open run's, else the latest run's (see
+    The log is *run_id*'s when given, so a replaced run's decisions can still
+    be settled; otherwise the open run's, else the latest run's (see
     :func:`get_decisions`), so a run already ended can still be resolved.
     ``overridden`` and ``amended`` need a *note*; a decision may be resolved
     again, replacing its verdict and note.
 
     Raises :class:`CardNotFound` for an unknown id, :class:`ValueError` for a
     status outside :data:`DECISION_RESOLUTIONS`, and :class:`DecisionRefused`
-    for a card with no runs, an unknown decision or a missing note.
+    for a card with no runs, a run that isn't the card's, an unknown decision
+    or a missing note.
     """
     if status not in DECISION_RESOLUTIONS:
         raise ValueError(f"a decision resolves to one of {DECISION_RESOLUTIONS}")
@@ -1523,10 +1545,7 @@ def resolve_decision(
         _require_row(conn, card_id)
         if status != DECISION_ACCEPTED and not note:
             raise DecisionRefused(f"card #{card_id}: {status} needs a note saying how")
-        run_row = _decision_run_row(conn, card_id)
-        if run_row is None:
-            raise DecisionRefused(f"card #{card_id} has no runs, so no decisions")
-        run_id = run_row[0]
+        run_id = _target_run_id(conn, card_id, run_id)
         now = _now()
         updated = conn.execute(
             "UPDATE card_decisions SET status = ?, resolution = ?, resolved_at = ? "
@@ -1540,19 +1559,19 @@ def resolve_decision(
         _touch_run(conn, card_id, run_id, now)
 
 
-def accept_open_decisions(conn: sqlite3.Connection, card_id: int) -> int:
+def accept_open_decisions(
+    conn: sqlite3.Connection, card_id: int, *, run_id: int | None = None
+) -> int:
     """Accept every open decision in the card's decision log; return how many.
 
-    The log is chosen as :func:`get_decisions` chooses it. Raises
-    :class:`CardNotFound` for an unknown id and :class:`DecisionRefused` for
-    a card with no runs.
+    The log is *run_id*'s when given, else chosen as :func:`get_decisions`
+    chooses it. Raises :class:`CardNotFound` for an unknown id and
+    :class:`DecisionRefused` for a card with no runs or a run that isn't the
+    card's.
     """
     with _write_lock(conn):
         _require_row(conn, card_id)
-        run_row = _decision_run_row(conn, card_id)
-        if run_row is None:
-            raise DecisionRefused(f"card #{card_id} has no runs, so no decisions")
-        run_id = run_row[0]
+        run_id = _target_run_id(conn, card_id, run_id)
         now = _now()
         count = conn.execute(
             "UPDATE card_decisions SET status = ?, resolved_at = ? "

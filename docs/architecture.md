@@ -434,7 +434,7 @@ Manually-driven kanban board. Claude in the live session acts as the worker ("pi
 | `run show` | id, --all?, --json? | Show the card's open run (`null` with `--json` when there is none); `--all` lists every run, open and ended, newest first (`[]` when there are none) |
 | `decision add` | id, --step, --category, --choice \| --choice-file, --context?, --alternatives?, --reasoning?, --depends-on? (each with a `--*-file` form), --decided-by?, --status? | Log a decision in the card's open run; refused without one. `--decided-by user --status accepted` logs a choice the user already made |
 | `decision list` | id, --step?, --open?, --all?, --json? | The decision log of the open run, else the latest (`null` with `--json` for a card that never ran); `--all` lists every run's, newest first |
-| `decision resolve` | id, decision, status, --note? \| --note-file?; or id, --all-open, accepted | Record the user's verdict (`accepted`, `overridden`, `amended`; the last two need a note) on the open-else-latest run's log; no skill grants it |
+| `decision resolve` | id, decision, status, --note? \| --note-file?, --run?; or id, --all-open, accepted, --run? | Record the user's verdict (`accepted`, `overridden`, `amended`; the last two need a note) on the open-else-latest run's log, or `--run`'s; no skill grants it |
 | `comment` | id, body \| --body-file, --author? | Append a comment (author `me` or `claude`) |
 | `edit` | id, --title?, --description? \| --description-file?, --priority?, --acceptance? \| --acceptance-file?, --project?, --parent? | Edit card fields; `--parent none` takes the card out of its epic |
 | `remove` | id | Delete a card permanently (cascades comments) |

@@ -28,10 +28,10 @@ FORBIDDEN = {
     "mc-tool-board remove 3": "destructive and unrecoverable by the board's own docs",
     "mc-tool-board approve 3": "sets a card to run unattended; always the user's call",
     "mc-tool-board decision resolve 3 D1 accepted": (
-        "records the user's verdict on a decision; the prompt is their sign-off"
+        "records the user's verdict on a decision; always prompts"
     ),
     "mc-tool-board decision resolve 3 --all-open accepted": (
-        "accepts a whole decision log; the prompt is the user's sign-off"
+        "accepts a whole decision log; always prompts"
     ),
     "mc-tool-memory delete 3": "irreversible memory deletion",
     "mc-tool-memory reindex": "rebuilds the whole index",

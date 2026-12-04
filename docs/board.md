@@ -247,8 +247,12 @@ mc-tool-board decision resolve 12 --all-open accepted
   export read the open run's log, else the latest run's, so the log stays
   readable after the run ends and the card goes to review. `list --all` shows
   every run's.
-- **Resolving is yours.** No skill grants `decision resolve`, so its
-  permission prompt is your sign-off.
+- **Resolving is yours.** No skill grants `decision resolve`, so every
+  resolution prompts. Logging is granted, though, and nothing but the
+  playbook's rules stops it from marking a choice as yours: that is why
+  `/work` shows you the settled decisions too, not only the open ones.
+- **Earlier runs.** `resolve --run ID` settles a decision in a run other than
+  the open-else-latest one, such as a run replaced by `run start --replace`.
 
 `/work N` is the playbook mait-code ships: it takes a card from refinement to
 a raised pull request in eight steps (`refine`, `design-review`, `implement`,
@@ -613,8 +617,8 @@ mc-tool-board run show ID --all [--json]                                  # ever
 # Decision log (the open run's, else the latest run's)
 mc-tool-board decision add ID --step S --category C --choice "..." [--context|--alternatives|--reasoning|--depends-on ...] [--decided-by claude|user] [--status open|accepted] [--json]
 mc-tool-board decision list ID [--step S] [--open] [--all] [--json]       # null / [] when the card never ran
-mc-tool-board decision resolve ID D<n> accepted|overridden|amended [--note ...] [--json]
-mc-tool-board decision resolve ID --all-open accepted [--json]
+mc-tool-board decision resolve ID D<n> accepted|overridden|amended [--note ...] [--run RUN] [--json]
+mc-tool-board decision resolve ID --all-open accepted [--run RUN] [--json]
 
 # Sessions (any open card; defaults come from $CLAUDE_CODE_SESSION_ID / $CLAUDE_PID)
 mc-tool-board bind ID [--session ID --pid PID] [--json]                  # bind a session (--session needs --pid)

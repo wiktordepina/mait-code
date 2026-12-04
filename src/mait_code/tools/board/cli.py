@@ -1037,10 +1037,12 @@ def cmd_decision_resolve(args):
     with connection() as conn:
         try:
             if args.all_open:
-                count = service.accept_open_decisions(conn, args.id)
+                count = service.accept_open_decisions(conn, args.id, run_id=args.run)
                 message = f"Card #{args.id}: accepted {count} open decision(s)."
             else:
-                service.resolve_decision(conn, args.id, seq, status, note=args.note)
+                service.resolve_decision(
+                    conn, args.id, seq, status, note=args.note, run_id=args.run
+                )
                 message = f"Card #{args.id}: D{seq} → {status}."
         except service.CardNotFound:
             _not_found(args.id)
@@ -1644,6 +1646,13 @@ def main():
     )
     p_dec_resolve.add_argument(
         "--all-open", action="store_true", help="Accept every open decision"
+    )
+    p_dec_resolve.add_argument(
+        "--run",
+        type=int,
+        metavar="ID",
+        help="Resolve in this run's log (see 'decision list --all'), "
+        "not the open-else-latest one",
     )
     p_dec_note = p_dec_resolve.add_mutually_exclusive_group()
     p_dec_note.add_argument(
