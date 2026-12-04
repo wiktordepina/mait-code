@@ -53,8 +53,9 @@ don't change the public surface. Everything is still in flux.
   design-review a card before its first unattended run.
 - **The `ask` rule arrives on the second `mait-code update`.** `update` runs
   the installed version's code, so the release that adds the rule only
-  writes it the next time you update. Until then, `approve` run by Claude
-  may run sandboxed with no prompt; run `mait-code update` twice.
+  writes it the next time you update. Until then `approve` still prompts,
+  since no skill grants it, but an `allow` rule of your own that covers it
+  would let it through; run `mait-code update` twice.
 
 ## [0.93.0] — 2026-11-27
 
