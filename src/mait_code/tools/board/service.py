@@ -72,6 +72,7 @@ __all__ = [
     "LinkCycle",
     "RelationError",
     "RunRefused",
+    "SessionConflict",
     "accept_open_decisions",
     "add_card",
     "add_comment",
@@ -202,6 +203,21 @@ class CardClosed(Exception):
         super().__init__(f"card #{card_id} is {status}; only open cards bind")
         self.card_id = card_id
         self.status = status
+
+
+class SessionConflict(Exception):
+    """Raised by an exclusive bind when another live session holds the card.
+
+    Attributes:
+        card_id: The card that was refused.
+        sessions: The other live bindings, as :func:`card_sessions` gives them.
+    """
+
+    def __init__(self, card_id: int, sessions: list[dict]) -> None:
+        ids = ", ".join(s["session_id"][:8] for s in sessions)
+        super().__init__(f"card #{card_id} is bound to another live session ({ids})")
+        self.card_id = card_id
+        self.sessions = sessions
 
 
 class ApprovalRequired(ValueError):
@@ -979,23 +995,41 @@ def _on_close(conn: sqlite3.Connection, card_id: int) -> None:
     )
 
 
-def bind_session(conn: sqlite3.Connection, card_id: int, session: SessionRef) -> None:
+def bind_session(
+    conn: sqlite3.Connection,
+    card_id: int,
+    session: SessionRef,
+    *,
+    exclusive: bool = False,
+) -> None:
     """Bind a Claude Code *session* to an open card, in any column.
 
     A binding means the session is working on the card, whichever column it
     sits in. Idempotent: re-binding the same session refreshes its pid and
-    time. A card may carry several bindings (parallel sessions on one card).
-    Raises :class:`CardNotFound` if the id is unknown, :class:`RelationError`
-    for an epic (epics are never worked directly; checked first) and
-    :class:`CardClosed` for a ``done`` or ``archived`` card.
+    time. A card may carry several bindings (parallel sessions on one card),
+    unless *exclusive*: then a live binding from any other session id refuses
+    the bind, checked and written in one write-locked transaction so two
+    exclusive binds can't both pass. A binding whose process has gone doesn't
+    count. Raises :class:`CardNotFound` if the id is unknown,
+    :class:`RelationError` for an epic (epics are never worked directly;
+    checked first), :class:`CardClosed` for a ``done`` or ``archived`` card
+    and :class:`SessionConflict` for a refused exclusive bind.
     """
-    row = _require_row(conn, card_id)
-    if row[_KIND] == EPIC:
-        raise RelationError(f"#{card_id} is an epic; work its member cards instead")
-    if row[_STATUS] in _SETTLED:
-        raise CardClosed(card_id, row[_STATUS])
-    _upsert_binding(conn, card_id, session)
-    conn.commit()
+    with _write_lock(conn):
+        row = _require_row(conn, card_id)
+        if row[_KIND] == EPIC:
+            raise RelationError(f"#{card_id} is an epic; work its member cards instead")
+        if row[_STATUS] in _SETTLED:
+            raise CardClosed(card_id, row[_STATUS])
+        if exclusive:
+            others = [
+                s
+                for s in card_sessions(conn, card_id)
+                if s["session_id"] != session.session_id
+            ]
+            if others:
+                raise SessionConflict(card_id, others)
+        _upsert_binding(conn, card_id, session)
 
 
 def unbind_session(conn: sqlite3.Connection, card_id: int, session_id: str) -> bool:

@@ -9,7 +9,8 @@ description as bold-headed sections, which :func:`parse_sections` reads:
   ``Blast radius: N - why`` and ``Reversibility: N - why``, N from 0 to 2.
 * ``**Paths**`` - ``Allowed:`` (required) and ``Forbidden:`` (optional)
   bullets of comma-separated, backticked, repo-relative globs. An absolute
-  glob, or one with a ``..`` part, is malformed.
+  glob, one with a ``..`` part, or one ending in ``/`` is malformed.
+  :mod:`~mait_code.tools.board.paths` matches them against a branch.
 * ``**Stop rules**`` - at least one bullet.
 * ``**Testing strategy**`` - at least one bullet.
 
@@ -160,10 +161,11 @@ def parse_paths(bullets: list[str]) -> dict[str, list[str]] | None:
 
     Returns ``None`` if a bullet isn't an ``Allowed:`` or ``Forbidden:`` line,
     a label appears twice, a line holds text outside its backticked globs
-    (an unquoted glob would otherwise be dropped), or a glob isn't
-    repo-relative (absolute, or with a ``..`` part). Globs are the backticked
-    spans of each line. Format only: a glob as broad as ``**`` passes, since
-    its breadth is a refinement choice.
+    (an unquoted glob would otherwise be dropped), a glob isn't
+    repo-relative (absolute, or with a ``..`` part), or a glob ends in ``/``
+    (it matches no file; a directory's contents are ``dir/**``). Globs are the
+    backticked spans of each line. Format only: a glob as broad as ``**``
+    passes, since its breadth is a refinement choice.
     """
     paths: dict[str, list[str]] = {}
     for bullet in bullets:
@@ -176,7 +178,7 @@ def parse_paths(bullets: list[str]) -> dict[str, list[str]] | None:
         globs = _GLOB.findall(match["value"])
         if _GLOB.sub("", match["value"]).replace(",", "").strip():
             return None
-        if not all(_repo_relative(glob) for glob in globs):
+        if not all(_repo_relative(glob) and not glob.endswith("/") for glob in globs):
             return None
         paths[key] = globs
     return {
@@ -294,7 +296,8 @@ def _check_sections(description: str | None, reasons: list[Reason]) -> None:
                 Reason(
                     "paths_malformed",
                     "**Paths** takes one 'Allowed:' and at most one 'Forbidden:' "
-                    "bullet, of repo-relative globs",
+                    "bullet, of repo-relative globs (a directory is "
+                    "`dir/**`, not `dir/`)",
                 )
             )
         elif not paths["allowed"]:

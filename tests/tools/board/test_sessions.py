@@ -10,6 +10,7 @@ the pid of a child that has already exited is a dead one.
 
 import json
 import os
+import sqlite3
 import subprocess
 import sys
 from datetime import timedelta
@@ -146,6 +147,61 @@ def test_a_card_takes_several_sessions(board_db):
     service.bind_session(board_db, cid, other)
     ids = {b["session_id"] for b in service.card_sessions(board_db, cid)}
     assert ids == {"live-session", "other-session"}
+
+
+def test_exclusive_bind_refuses_another_live_session(board_db):
+    cid = _card(board_db)
+    service.bind_session(board_db, cid, SessionRef("other-session", os.getpid()))
+    with pytest.raises(service.SessionConflict) as exc:
+        service.bind_session(board_db, cid, LIVE, exclusive=True)
+    assert exc.value.card_id == cid
+    assert [s["session_id"] for s in exc.value.sessions] == ["other-session"]
+    assert "other-se" in str(exc.value)
+    assert _rows(board_db) == [(cid, "other-session", os.getpid())]
+
+
+def test_exclusive_bind_ignores_a_dead_binding(board_db, dead_pid):
+    cid = _card(board_db)
+    service.bind_session(board_db, cid, SessionRef("gone", dead_pid))
+    service.bind_session(board_db, cid, LIVE, exclusive=True)
+    ids = {b["session_id"] for b in service.card_sessions(board_db, cid)}
+    assert ids == {"live-session"}
+
+
+def test_exclusive_bind_accepts_its_own_binding(board_db):
+    cid = _card(board_db)
+    service.bind_session(board_db, cid, LIVE)
+    service.bind_session(board_db, cid, LIVE, exclusive=True)
+    assert _rows(board_db) == [(cid, "live-session", os.getpid())]
+
+
+def test_exclusive_bind_checks_under_the_write_lock(board_db, tmp_path, monkeypatch):
+    """No other writer can land a binding between the check and the insert."""
+    cid = _card(board_db)
+    other = sqlite3.connect(str(tmp_path / "test_board.db"), timeout=0)
+    blocked: list[bool] = []
+    real = service.card_sessions
+
+    def racing_card_sessions(conn, card_id):
+        try:
+            other.execute(
+                "INSERT INTO card_sessions (card_id, session_id, pid, bound_at) "
+                "VALUES (?, 'racer', ?, '2026-01-01T00:00:00+00:00')",
+                (card_id, os.getpid()),
+            )
+            other.commit()
+            blocked.append(False)
+        except sqlite3.OperationalError:
+            blocked.append(True)
+        return real(conn, card_id)
+
+    monkeypatch.setattr(service, "card_sessions", racing_card_sessions)
+    try:
+        service.bind_session(board_db, cid, LIVE, exclusive=True)
+    finally:
+        other.close()
+    assert blocked == [True]
+    assert _rows(board_db) == [(cid, "live-session", os.getpid())]
 
 
 def test_rebinding_refreshes_the_pid(board_db, dead_pid):
@@ -560,6 +616,27 @@ def test_cli_bind_refuses_a_closed_card(monkeypatch, capsys, status, shown):
         _main(monkeypatch, "bind", str(cid))
     assert exc.value.code == 1
     assert f"card #{cid} is {shown}; only open cards bind." in capsys.readouterr().err
+
+
+def test_cli_exclusive_bind_refuses_another_live_session(monkeypatch, capsys):
+    _in_session(monkeypatch)
+    cid = _cli_card()
+    with connection() as conn:
+        service.bind_session(conn, cid, SessionRef("other-session", os.getpid()))
+    with pytest.raises(SystemExit) as exc:
+        _main(monkeypatch, "bind", str(cid), "--exclusive")
+    assert exc.value.code == 1
+    err = capsys.readouterr().err
+    assert f"card #{cid} is bound to another live session (other-se)" in err
+    assert "not bound" in err
+    assert _cli_rows() == [(cid, "other-session", os.getpid())]
+
+
+def test_cli_exclusive_bind_on_a_free_card(monkeypatch, capsys):
+    _in_session(monkeypatch)
+    cid = _cli_card(status=REFINED)
+    _main(monkeypatch, "bind", str(cid), "--exclusive")
+    assert _cli_rows() == [(cid, "cli-session", os.getpid())]
 
 
 def test_cli_bind_a_refined_card(monkeypatch, capsys):
