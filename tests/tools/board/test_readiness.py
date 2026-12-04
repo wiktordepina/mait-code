@@ -607,7 +607,8 @@ def test_section_fixture_baseline_is_clean():
 def test_reviewer_brief_names_exactly_the_section_codes():
     """The brief reports only the section codes, so it must name each of them.
 
-    A code renamed or added in the gate fails this until the brief catches up.
+    A code renamed or removed in the gate fails this until the brief catches
+    up. A new code needs its own entry in ``_SECTIONS_BAD`` to be checked.
     """
     gate_codes = set().union(*(_section_codes(o) for o in _SECTIONS_BAD.values()))
     named = set(

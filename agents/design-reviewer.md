@@ -49,7 +49,7 @@ On a card that isn't meant for `auto`, the sections are optional and a score of 
 - **Testing strategy:** a strategy whose steps need the user (their machine, a visual check of a TUI, a deploy they own) rules out `auto`. The gate can't see this.
 - **Format:** run `mc-tool-board gate N --json`. It exits 3 when the card is ineligible, which is a result, not a failure of the command. Report only these codes, and leave the format rules to the gate rather than re-deriving them: `rubric_missing`, `rubric_malformed`, `rubric_zero`, `paths_missing`, `paths_malformed`, `stop_rules_missing`, `stop_rules_malformed`, `testing_strategy_missing`, `testing_strategy_malformed`. The other codes are about the card's column, its links, its review and its approval, which aren't yours to judge.
 - **Missing sections** are a finding.
-- **Escalation:** a truth-check finding that would let an unsafe card through the gate, such as a Blast radius that should be 0 or an Oracle with no check behind it, is High.
+- **Escalation:** a truth-check finding that would let an unsafe card through the gate, such as a Blast radius that should be 0 or an Oracle with no check behind it, is High. On a card not meant for `auto` the gate can't let it through, so rank it on its own merits.
 
 A card with none of the three sections, and no intended `auto`, draws no findings about them. Rank every readiness finding in the same High, Medium and Low list as the rest.
 
