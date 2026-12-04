@@ -1,8 +1,8 @@
 """``~/.claude/settings.json`` merge / unmerge helpers.
 
 The Claude Code settings file is a small JSON document; mait-code's
-install needs to merge in its hooks, MCP server registrations, and
-embedding-provider environment variable without trampling on anything
+install needs to merge in its hooks, MCP server registrations, ``ask``
+permission rules and environment variables without trampling on anything
 the user has set themselves.
 
 The functions here are kept pure (in / out dicts, no IO) so the install
@@ -19,6 +19,7 @@ from pathlib import Path
 from typing import Any
 
 __all__ = [
+    "MAIT_CODE_ASK_RULES",
     "MAIT_CODE_HOOK_PREFIX",
     "MAIT_CODE_MCP_SERVERS",
     "MOD_NAME",
@@ -45,6 +46,13 @@ MAIT_CODE_MCP_SERVERS = ("mait-reminders",)
 uninstall (the project no longer ships MCP servers, but old installs
 may still have these entries)."""
 
+MAIT_CODE_ASK_RULES = ("Bash(mc-tool-board approve:*)",)
+"""``permissions.ask`` rules install adds, so Claude Code always prompts for
+these commands, whatever ``allow`` rule or skill grant would otherwise let
+them through. ``approve`` sets a card to run unattended: the prompt is the
+user's approval. Uninstall removes them by exact match, an identical rule the
+user wrote included."""
+
 MOD_NAME = "mait-companion"
 """The optional Claude Code mod shipped under ``mods/`` in the source tree."""
 
@@ -63,8 +71,9 @@ def merge_settings(
 
     Returns a new dict; does not mutate either input. The merge replaces
     mait-code-owned hook entries and MCP servers with the source's
-    versions, then propagates all user settings as ``MAIT_CODE_*``
-    environment variables. Other user keys are preserved verbatim.
+    versions, propagates all user settings as ``MAIT_CODE_*``
+    environment variables, and adds :data:`MAIT_CODE_ASK_RULES` to
+    ``permissions.ask``. Other user keys are preserved verbatim.
 
     Args:
         source: The ``config/settings.json`` shipped in the source tree.
@@ -99,7 +108,35 @@ def merge_settings(
             env[setting.env] = user_settings[setting.key]
     merged["env"] = env
 
+    merged = _with_ask_rules(merged, add=True)
     return merged
+
+
+def _with_ask_rules(settings: dict[str, Any], *, add: bool) -> dict[str, Any]:
+    """Add or remove :data:`MAIT_CODE_ASK_RULES` in ``permissions.ask``.
+
+    Keeps the user's own rules and their order; drops ``ask`` (and then
+    ``permissions``) when removal leaves it empty.
+    """
+    out = dict(settings)
+    permissions = dict(out.get("permissions", {}) or {})
+    current = permissions.get("ask")
+    rules = (
+        [r for r in current if isinstance(r, str)] if isinstance(current, list) else []
+    )
+    if add:
+        rules += [r for r in MAIT_CODE_ASK_RULES if r not in rules]
+    else:
+        rules = [r for r in rules if r not in MAIT_CODE_ASK_RULES]
+    if rules:
+        permissions["ask"] = rules
+    else:
+        permissions.pop("ask", None)
+    if permissions:
+        out["permissions"] = permissions
+    else:
+        out.pop("permissions", None)
+    return out
 
 
 def unmerge_settings(settings: dict[str, Any]) -> dict[str, Any]:
@@ -109,8 +146,9 @@ def unmerge_settings(settings: dict[str, Any]) -> dict[str, Any]:
     :data:`MAIT_CODE_HOOK_PREFIX`. MCP servers are removed by name from
     :data:`MAIT_CODE_MCP_SERVERS`. Every ``MAIT_CODE_*`` env entry is
     removed, and the mait-companion folder is dropped from
-    :data:`PLUGIN_DIRS_ENV` (other plugin folders are kept). Empty
-    top-level sections are dropped.
+    :data:`PLUGIN_DIRS_ENV` (other plugin folders are kept), and
+    :data:`MAIT_CODE_ASK_RULES` from ``permissions.ask``. Empty top-level
+    sections are dropped.
 
     Args:
         settings: The current on-disk settings dict.
@@ -152,7 +190,7 @@ def unmerge_settings(settings: dict[str, Any]) -> dict[str, Any]:
     else:
         cleaned.pop("env", None)
 
-    return cleaned
+    return _with_ask_rules(cleaned, add=False)
 
 
 def mod_dir(source_dir: Path) -> Path:

@@ -40,6 +40,7 @@ from mait_code.logging import log_invocation, setup_logging
 from mait_code.tools.board import export, readiness, service
 from mait_code.tools.board.columns import (
     ALL_STATUSES,
+    APPROVAL_CLI,
     ARCHIVED,
     AUTONOMY_LEVELS,
     BOARD_ORDER,
@@ -184,7 +185,10 @@ def _add_autonomy_option(parser: argparse.ArgumentParser) -> None:
     parser.add_argument(
         "--autonomy",
         choices=(*AUTONOMY_LEVELS, NO_AUTONOMY),
-        help="How far the card may run unattended ('none' clears it)",
+        help=(
+            "How far the card may run unattended ('none' clears it); "
+            "'auto' is set only by 'approve'"
+        ),
     )
 
 
@@ -266,11 +270,12 @@ def _note_closed_epic(conn, card_id: int) -> None:
 
 
 def _card_payload(conn, card_id: int) -> dict:
-    """Return a card in the ``show --json`` shape (comments included)."""
+    """Return a card in the ``show --json`` shape (comments and reviews included)."""
     card = service.get_card(conn, card_id)
     if card is None:
         _not_found(card_id)
     card["comments"] = service.get_comments(conn, card_id)
+    card["design_reviews"] = service.get_design_reviews(conn, card_id)
     return card
 
 
@@ -410,6 +415,7 @@ def cmd_show(args):
         if card is None:
             _not_found(args.id)
         comments = service.get_comments(conn, args.id)
+        reviews = service.get_design_reviews(conn, args.id)
         progress = (
             service.get_epic(conn, args.id)["progress"]
             if card["kind"] == EPIC
@@ -418,6 +424,7 @@ def cmd_show(args):
 
     if args.json:
         card["comments"] = comments
+        card["design_reviews"] = reviews
         print(json.dumps(card, indent=2))
         return
 
@@ -429,7 +436,7 @@ def cmd_show(args):
     else:
         print(f"  project: {card['project']}   status: {label(card['status'])}")
     if card["autonomy"]:
-        print(f"  autonomy: {card['autonomy']}")
+        print(f"  autonomy: {export.autonomy_text(card)}")
     if card["parent"]:
         print(f"  epic: #{card['parent']['id']} {card['parent']['title']}")
     if card["blocked_by"]:
@@ -463,6 +470,11 @@ def cmd_show(args):
         print(f"\nReferences ({len(card['references'])}):")
         for position, ref in enumerate(card["references"], 1):
             print(f"  {position}. {ref['label']}: {ref['value']}")
+    if reviews:
+        # Bodies are whole review reports; --json and export carry them.
+        print(f"\nDesign reviews ({len(reviews)}):")
+        for review in reviews:
+            print(f"  {export.when(review['created_at'])}  [{review['author']}]")
     if comments:
         print(f"\nComments ({len(comments)}):")
         for comment in comments:
@@ -549,7 +561,11 @@ def cmd_edit(args):
                 service.edit_card(conn, args.id, parent_id=epic_id, **fields)
             else:
                 service.edit_card(conn, args.id, **fields)
-        except (service.CardNotFound, service.RelationError) as exc:
+        except (
+            service.CardNotFound,
+            service.RelationError,
+            service.ApprovalRequired,
+        ) as exc:
             _relation_failed(exc)
         _print_card(conn, args, args.id, f"Card #{args.id} updated.")
 
@@ -609,13 +625,16 @@ def cmd_refine(args):
         extra: dict[str, Any] = {}
         if args.autonomy is not None:
             extra["autonomy"] = _autonomy_value(args.autonomy)
-        service.refine_card(
-            conn,
-            args.id,
-            description=args.description,
-            acceptance=args.acceptance,
-            **extra,
-        )
+        try:
+            service.refine_card(
+                conn,
+                args.id,
+                description=args.description,
+                acceptance=args.acceptance,
+                **extra,
+            )
+        except service.ApprovalRequired as exc:
+            _fail(f"{exc}.")
 
         # Warn if the card lands in Refined with no acceptance criteria at all.
         # An epic's criteria are optional: its members carry the contracts.
@@ -625,6 +644,32 @@ def cmd_refine(args):
                 file=sys.stderr,
             )
         _print_card(conn, args, args.id, f"Card #{args.id} → {label(REFINED)}.")
+
+
+def cmd_approve(args):
+    """Set a card's autonomy to auto on the user's approval."""
+    with connection() as conn:
+        try:
+            service.approve_card(conn, args.id, via=APPROVAL_CLI)
+        except (service.CardNotFound, service.RelationError) as exc:
+            _relation_failed(exc)
+        except service.CardClosed as exc:
+            _fail(f"card #{exc.card_id} is {label(exc.status)}; only open cards run.")
+        _print_card(conn, args, args.id, f"Card #{args.id} approved for auto.")
+
+
+def cmd_design_review_record(args):
+    """Record a design review of a card, with its report as the body."""
+    _resolve_text_files(args, "body")
+    body = (args.body or "").strip()
+    if not body:
+        _fail("a design review record needs a body.")
+    with connection() as conn:
+        try:
+            service.record_design_review(conn, args.id, body, author=args.author)
+        except (service.CardNotFound, service.RelationError) as exc:
+            _relation_failed(exc)
+        _print_card(conn, args, args.id, f"Design review recorded on card #{args.id}.")
 
 
 def cmd_gate(args):
@@ -1253,6 +1298,38 @@ def main():
     p_gate.add_argument("id", type=int, help="Card ID")
     p_gate.add_argument("--json", action="store_true", help="Emit JSON")
     p_gate.set_defaults(func=cmd_gate)
+
+    p_approve = sub.add_parser(
+        "approve",
+        help="Approve a card for auto (the only way to set it); always ask the user",
+    )
+    p_approve.add_argument("id", type=int, help="Card ID")
+    p_approve.add_argument("--json", action="store_true", help="Emit the card as JSON")
+    p_approve.set_defaults(func=cmd_approve)
+
+    p_dr = sub.add_parser("design-review", help="Record a card's design reviews")
+    dr_sub = p_dr.add_subparsers(dest="dr_command", required=True)
+    p_dr_record = dr_sub.add_parser(
+        "record", help="Record a design review, its report as the body"
+    )
+    p_dr_record.add_argument("id", type=int, help="Card ID")
+    p_dr_record.add_argument(
+        "--author",
+        choices=AUTHORS,
+        required=True,
+        help="Who is recording the review; no default, as it is provenance",
+    )
+    p_dr_body = p_dr_record.add_mutually_exclusive_group(required=True)
+    p_dr_body.add_argument("--body", help="The review report")
+    p_dr_body.add_argument(
+        "--body-file",
+        metavar="PATH",
+        help="Read the review report from a file under /tmp",
+    )
+    p_dr_record.add_argument(
+        "--json", action="store_true", help="Emit the card as JSON"
+    )
+    p_dr_record.set_defaults(func=cmd_design_review_record)
 
     p_next = sub.add_parser("next", help="Show (or --claim) the next ready card")
     p_next.add_argument("--project", help="Project (defaults to git root or cwd)")

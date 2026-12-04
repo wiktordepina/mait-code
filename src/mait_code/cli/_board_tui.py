@@ -56,7 +56,11 @@ from textual.widgets.option_list import Option, OptionDoesNotExist
 
 from mait_code.tools.board import export, service
 from mait_code.tools.board.columns import (
+    APPROVAL_TUI,
     ARCHIVED,
+    AUTONOMY_ASSISTED,
+    AUTONOMY_AUTO,
+    AUTONOMY_MANUAL,
     BACKLOG,
     BLOCKED_TAG,
     BOARD_ORDER,
@@ -72,6 +76,7 @@ from mait_code.tools.board.db import get_connection
 from mait_code.tui import palette as p
 from mait_code.tui.app import SHARED_TCSS, MaitApp
 from mait_code.tui.banner import BrandBanner
+from mait_code.tui.confirm import ConfirmScreen
 from mait_code.tui.brand import empty_state
 from mait_code.tui.filters import ProjectFilterScreen
 from mait_code.tui.markdown import md_parser
@@ -258,12 +263,15 @@ _VIEW_ACTIONS: frozenset[str] = frozenset(
         "export",
         "link",
         "set_epic",
+        "set_autonomy",
     }
 )
 
 #: View actions that don't apply to an epic: it takes no ``blocks`` links, has
 #: no parent of its own, and a ``blocked`` tag on an initiative means nothing.
-_CARD_ONLY_ACTIONS: frozenset[str] = frozenset({"link", "set_epic", "block", "unblock"})
+_CARD_ONLY_ACTIONS: frozenset[str] = frozenset(
+    {"link", "set_epic", "set_autonomy", "block", "unblock"}
+)
 
 #: A reference value is rendered as a clickable link when it carries a URI
 #: scheme (``https://``, ``file://``, ...). Bare IDs like ``WIKTOR-2342`` have no
@@ -372,6 +380,7 @@ class CardScreen(ModalScreen[None]):
         Binding("u", "unblock", "Unblock"),
         Binding("l", "link", "Link"),
         Binding("P", "set_epic", "Epic"),
+        Binding("A", "set_autonomy", "Autonomy"),
         Binding("x", "export", "Export"),
         Binding("escape", "close", "Close"),
     ]
@@ -694,6 +703,30 @@ class CardScreen(ModalScreen[None]):
         if epic_id != self._card.get("parent_id"):
             self.post_message(self.Mutate(self._card["id"], "set_parent", epic_id))
 
+    @work
+    async def action_set_autonomy(self) -> None:
+        """``A`` picks the card's autonomy level. ``auto`` lets the card run to
+        a pull request unattended, so it is the user's approval: it asks for
+        confirmation, and confirming again re-approves an ``auto`` card."""
+        if self._mode != "view" or self.is_epic:
+            return
+        cid = self._card["id"]
+        current = self._card.get("autonomy") or _NO_AUTONOMY
+        result = await self.app.push_screen_wait(AutonomyScreen(cid, current))
+        if result is None:
+            return
+        if result == AUTONOMY_AUTO:
+            confirmed = await self.app.push_screen_wait(
+                ConfirmScreen(
+                    f"Approve card #{cid} to run to a pull request unattended?"
+                )
+            )
+            if confirmed:
+                self.post_message(self.Mutate(cid, "approve"))
+        elif result != current:
+            level = None if result == _NO_AUTONOMY else result
+            self.post_message(self.Mutate(cid, "set_autonomy", level))
+
     def check_action(self, action: str, parameters: tuple[object, ...]) -> bool | None:
         """Gate the footer/bindings to the active mode and card state.
 
@@ -910,7 +943,7 @@ class CardScreen(ModalScreen[None]):
     def _meta(self, card: dict) -> Text:
         """One line of fields, each set off by the same dim middot:
         ``project · status · priority · autonomy: level · via client · #tag #tag``.
-        Autonomy shows only once it is set, and is read-only here. The
+        Autonomy shows only once it is set, with ``auto``'s approval state. The
         ``via`` field only appears on cards raised through
         :mod:`mait_code.remote`. An epic reads ``epic · status · progress ·
         priority ...``: its project is always ``@epic``, which says nothing.
@@ -935,7 +968,7 @@ class CardScreen(ModalScreen[None]):
         meta.append_text(priority_chip(card["priority"], self._chip_colours))
         if card.get("autonomy"):
             meta.append(sep, style="dim")
-            meta.append(f"autonomy: {card['autonomy']}")
+            meta.append(f"autonomy: {export.autonomy_text(card)}")
         if card.get("created_by"):
             meta.append(sep, style="dim")
             meta.append(f"via {card['created_by']}", style="dim")
@@ -1126,6 +1159,9 @@ class LinkScreen(ModalScreen[tuple[str, int, int] | None]):
 #: that cancel resolves to.
 _NO_EPIC = "none"
 
+#: :class:`AutonomyScreen`'s value for clearing the autonomy level.
+_NO_AUTONOMY = "none"
+
 
 class EpicScreen(ModalScreen[int | str | None]):
     """Pick a card's epic from the open ones, or clear it.
@@ -1167,6 +1203,54 @@ class EpicScreen(ModalScreen[int | str | None]):
         if event.button.id == "epic-set":
             value = self.query_one("#epic-select", Select).value
             self.dismiss(value if isinstance(value, (int, str)) else None)
+        else:
+            self.dismiss(None)
+
+    def action_cancel(self) -> None:
+        self.dismiss(None)
+
+
+class AutonomyScreen(ModalScreen[str | None]):
+    """Pick a card's autonomy level, or clear it.
+
+    Resolves to a level from :data:`AUTONOMY_LEVELS`, :data:`_NO_AUTONOMY` to
+    clear it, or ``None`` on cancel. Choosing ``auto`` is only a request: the
+    caller confirms it before approving.
+    """
+
+    BINDINGS = [("escape", "cancel", "Cancel")]
+
+    def __init__(self, card_id: int, current: str) -> None:
+        super().__init__()
+        self._card_id = card_id
+        self._current = current
+        self._options: list[tuple[str, str]] = [
+            ("auto (needs approval)", AUTONOMY_AUTO),
+            ("assisted", AUTONOMY_ASSISTED),
+            ("manual", AUTONOMY_MANUAL),
+            ("not set", _NO_AUTONOMY),
+        ]
+
+    def compose(self) -> ComposeResult:
+        with Vertical(classes="modal-dialog"):
+            yield Label(f"Autonomy for card #{self._card_id}", classes="modal-title")
+            yield Select(
+                self._options,
+                value=self._current,
+                allow_blank=False,
+                id="autonomy-select",
+            )
+            with Horizontal(classes="modal-buttons"):
+                yield Button("Set", id="autonomy-set", variant="primary")
+                yield Button("Cancel", id="autonomy-cancel")
+
+    def on_mount(self) -> None:
+        self.query_one("#autonomy-select", Select).focus()
+
+    def on_button_pressed(self, event: Button.Pressed) -> None:
+        if event.button.id == "autonomy-set":
+            value = self.query_one("#autonomy-select", Select).value
+            self.dismiss(value if isinstance(value, str) else None)
         else:
             self.dismiss(None)
 
@@ -2112,9 +2196,10 @@ class BoardApp(MaitApp):
             return
         try:
             self._apply_mutation(cid, message.op, message.value)
-        except (service.RelationError, service.CardNotFound) as exc:
-            # A refused link or epic change (a loop, an epic on either end, an
-            # unknown id) changes nothing; the service's message says why.
+        except (service.RelationError, service.CardNotFound, service.CardClosed) as exc:
+            # A refused link, epic or approval (a loop, an epic on either end,
+            # an unknown id, a closed card) changes nothing; the service's
+            # message says why.
             self.notify(str(exc), severity="error")
             return
         self._reload()
@@ -2146,6 +2231,13 @@ class BoardApp(MaitApp):
                 self.notify(f"#{from_id} no longer blocks #{to_id}")
             else:
                 self.notify(f"#{from_id} doesn't block #{to_id}", severity="warning")
+        elif op == "approve":
+            service.approve_card(self._conn, cid, via=APPROVAL_TUI)
+            self.notify(f"Card #{cid} approved for auto")
+        elif op == "set_autonomy":
+            level = value if isinstance(value, str) else None
+            service.edit_card(self._conn, cid, autonomy=level)
+            self.notify(f"Card #{cid} autonomy: {level or 'not set'}")
         elif op == "set_parent":
             epic_id = value if isinstance(value, int) else None
             service.set_parent(self._conn, cid, epic_id)

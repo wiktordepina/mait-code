@@ -238,11 +238,41 @@ with a stable code in `--json`:
 ```
 
 An eligible card is Refined, has acceptance criteria and a Testing strategy,
-is marked `auto`, and isn't blocked, waiting on a card or held by an
-archived blocker. It also has a `design-review` step marked done in one of
-its playbook runs, and its title, description and criteria haven't changed since
-that review finished: an edit after the review, from anywhere, including the
-remote API, makes it ineligible until it is reviewed again.
+and isn't blocked, waiting on a card or held by an archived blocker. Two more
+facts have to be on record, in this order:
+
+1. **A design review**, recorded with `mc-tool-board design-review record`
+   after its project, title, description and criteria last changed. The
+   [`/design-review`](reference/skills.md#design-review) skill writes one at
+   the end of every review, whether it runs on its own or inside `/work`,
+   with the reviewer's report as the body. A `design-review` step marked done
+   in a playbook run shows progress, but it isn't a review record.
+2. **Your approval of `auto`**, given after that review and after the last
+   change to the text. `mc-tool-board approve N`, or `A` on the board TUI's
+   card screen, is the only way to set `auto`; `refine` and `edit` refuse
+   it.
+
+An edit to the text from anywhere, the remote API included, or a move to
+another project, withdraws both
+until the card is reviewed and approved again (`changed_after_review`,
+`changed_after_approval`). A review recorded after the approval withdraws
+the approval (`approved_before_review`), so approve last. A card set to
+`auto` before approvals existed reads `auto_unapproved` until you approve it.
+
+### Approving `auto`
+
+`approve` is the decision to let a card run to a pull request with no one
+watching, so it is yours, not Claude's. Install adds a `permissions.ask` rule
+for `Bash(mc-tool-board approve:*)` to `~/.claude/settings.json`, and no
+skill grants the command, so Claude Code asks you every time Claude runs it,
+whatever other rule would let it through. Ask for it in the session ("approve
+#42 for auto") and answer the prompt; the prompt is the approval. Uninstall
+removes the rule by exact match, including an identical one you added
+yourself.
+
+This guards against an agent approving its own card while following its
+skills. It doesn't stop a process running as you from writing the board
+database directly.
 
 Its description carries three sections, each a paragraph reading exactly its
 bold heading:
@@ -361,7 +391,8 @@ Every card carries:
 | **Description** | The "what and why". Renders [markdown](#markdown-in-the-body), and plain text works just as well. |
 | **Acceptance criteria** | The contract for *done*, usually set when refining. Renders [markdown](#markdown-in-the-body) too. |
 | **Testing strategy** | Not a field but a section at the end of the description: a paragraph reading exactly `**Testing strategy**`, then a bullet per chosen strategy. The board skill writes it when it refines a card, choosing from your [`testing_strategies.md`](setup.md#testing-strategies-claudemait-code-datatesting_strategiesmd); `/work` reads it at its test step. Cards refined in the TUI, with `mc-tool-board refine` or through the remote API don't get one automatically. |
-| **Autonomy** | `auto`, `assisted` or `manual`: how far the card may run without you. Unset until refinement suggests one and you confirm it. Set with `refine`/`edit --autonomy` (`none` clears it); shown in `show`, `export` and the TUI's meta line, which doesn't edit it. Only `auto` passes the [readiness gate](#the-readiness-gate). |
+| **Autonomy** | `auto`, `assisted` or `manual`: how far the card may run without you. Unset until refinement suggests one and you confirm it. Set `assisted` or `manual` with `refine`/`edit --autonomy` (`none` clears it), and `auto` only with [`approve`](#approving-auto); `A` on the TUI's card screen sets any of them, asking you to confirm `auto`. Lowering the level withdraws an approval. Shown, with `auto`'s approval state, in `show`, `export` and the TUI's meta line. Only an approved `auto` passes the [readiness gate](#the-readiness-gate). |
+| **Design reviews** | A record of each design review: when, by whom, and the report. `show` lists the dates and authors; `show --json` and exports carry the reports. Written with `design-review record`, usually by the `/design-review` skill. |
 | **Readiness sections** | `**Rubric**`, `**Paths**` and `**Stop rules**`: sections in the description, before the Testing strategy, written when a card is proposed for `auto`. See [the readiness gate](#the-readiness-gate). |
 | **References** | An ordered list of `label → value` links — a PR, a ticket, a file, a spec. Kept out of the description so they stay tidy and clickable. |
 | **Tags** | Free-form labels that ride alongside status (`blocked`, `urgent`, …). |
@@ -522,11 +553,13 @@ mc-tool-board summary [--all] [--project PROJECT] [--json [--session ID]]   # --
 
 # Create & edit
 mc-tool-board add "<title>" [--description ... | --description-file PATH] [--priority low|medium|high] [--project ... | --epic] [--parent EPIC|none] [--from ID] [--json]
-mc-tool-board edit ID [--title ...] [--description ... | --description-file PATH] [--priority ...] [--acceptance ... | --acceptance-file PATH] [--project ...] [--parent EPIC|none] [--autonomy auto|assisted|manual|none] [--json]
+mc-tool-board edit ID [--title ...] [--description ... | --description-file PATH] [--priority ...] [--acceptance ... | --acceptance-file PATH] [--project ...] [--parent EPIC|none] [--autonomy assisted|manual|none] [--json]
 mc-tool-board comment ID ("<note>" | --body-file PATH) [--author me|claude] [--json]
 
 # Flow
-mc-tool-board refine ID [--description ... | --description-file PATH] [--acceptance ... | --acceptance-file PATH] [--autonomy auto|assisted|manual|none] [--json]   # → refined
+mc-tool-board refine ID [--description ... | --description-file PATH] [--acceptance ... | --acceptance-file PATH] [--autonomy assisted|manual|none] [--json]   # → refined
+mc-tool-board design-review record ID (--body "<report>" | --body-file PATH) --author me|claude [--json]
+mc-tool-board approve ID [--json]                                         # set auto: your approval, always prompted in Claude Code
 mc-tool-board gate ID [--json]                                            # may it run unattended? exit 0 yes, 3 no
 mc-tool-board next [--project ... | --epic ID] [--claim] [--json]         # top ready card; --claim → in_progress
 mc-tool-board review ID [--pr <url>] [--json]                             # → in_review; --pr adds a PR reference

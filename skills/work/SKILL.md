@@ -109,7 +109,8 @@ Depends on the card's column:
   `mc-tool-board refine N --description-file <path> --acceptance-file <path>`.
 - **Refined, In Progress or In Review:** the card is already refined. If its
   description has the Testing strategy section (below) **and** the card has an
-  autonomy level, skip the step with the reason "already refined". If not, add
+  autonomy level (or a comment recording an agreed `auto`), skip the step with
+  the reason "already refined". If not, add
   only what is missing, with approval, using
   `mc-tool-board edit N --description-file <path>` and/or `--autonomy`, then
   mark the step done.
@@ -119,10 +120,11 @@ autonomy level (`auto`, `assisted` or `manual`), and the user confirms it. A
 proposed `auto` brings the Rubric, Paths and Stop rules sections with it.
 Follow the board skill's *Refining* guidance for when each level fits, the
 sections' exact format, and the rule that a Testing strategy needing the user
-rules out `auto`. Record the level with `--autonomy` on `refine` or `edit`.
-After recording `auto`, run `mc-tool-board gate N` and fix any section it
-reports as missing or malformed; ignore `design_review_missing`, which step 2
-settles.
+rules out `auto`. Record `assisted` or `manual` with `--autonomy` on `refine`
+or `edit`. An agreed `auto` isn't recorded here: note it in a card comment,
+then run `mc-tool-board gate N` and fix any section it reports as missing or
+malformed. Ignore `design_review_missing`, `not_auto`, `auto_unapproved` and
+the staleness codes: step 2 and the approval settle them.
 
 For multi-line or markdown text, write it with the Write tool to a file in the session scratchpad and pass the matching `--*-file PATH` option (`--description-file`, `--acceptance-file`, `--body-file`). Never use `$(cat ...)` or a `$'...'` string: a plain path keeps the call inside this skill's grant, while shell expansion pushes it into the sandbox, where it can't write the board. The file options read only from under `/tmp`, where the scratchpad lives: any other path is refused, a symlink out of it included, so never draft in the working tree or the home directory, and don't draft through a shell `mktemp`, which runs sandboxed.
 
@@ -137,8 +139,16 @@ the user to run `mait-code update`. Ask the user to confirm the choice.
 ## Step 2: `design-review`
 
 Invoke `/design-review N` and follow it: relay the review, verify its claims,
-and fold in what the user approves. The design-review skill doesn't touch the
-run; this step does. If the card changed materially, re-read it before step 3.
+and fold in what the user approves. It ends by recording the review on the
+card, which is what the readiness gate reads. The design-review skill doesn't
+touch the run; this step does. If the card changed materially, re-read it
+before step 3.
+
+**Approving `auto`** isn't a step of this playbook: this run builds the card
+with the user, so it needs no approval to run unattended. Approval
+(`mc-tool-board approve N`, or `A` in the board TUI) is for a card left to run
+on its own later. Run it only when the user asks: it always prompts, and the
+prompt is their approval.
 
 ## Step 3: `implement`
 

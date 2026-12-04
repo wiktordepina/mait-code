@@ -246,7 +246,7 @@ def test_remote_opens_the_current_board_schema(instance):
         version = conn.execute("SELECT MAX(version) FROM schema_version").fetchone()
     finally:
         conn.close()
-    assert version[0] == board_migrate.MIGRATIONS[-1][0] == 8
+    assert version[0] == board_migrate.MIGRATIONS[-1][0] == 9
     assert remote.get_card(instance, _add(instance, "x"))["autonomy"] is None
 
 

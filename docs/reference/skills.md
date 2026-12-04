@@ -388,6 +388,12 @@ way the card assumes, while they are still cheap to fix.
 4. Writes nothing until you approve. Then it edits the card, adds a comment
    saying what the review changed, and adds the cards you accepted. It asks
    before linking `blocks`, and `mc-tool-board link` is outside its grant
+5. Once you've decided on every finding, records the review on the card with
+   `mc-tool-board design-review record`: the reviewer's report word for word,
+   then what was decided on each finding. It records one even when nothing
+   changed, and it is the only skill granted that command. The
+   [readiness gate](../board.md#the-readiness-gate) accepts a review only from
+   one of these records
 
 !!! warning "The card carries framing too"
 

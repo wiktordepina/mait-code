@@ -8,7 +8,7 @@ or a whole board listing - in two formats:
   ``acceptance_criteria`` and ``completion_summary`` is embedded verbatim,
   so what was authored round-trips unchanged.
 - **json**: full fidelity, matching the ``show --json`` shape - every card
-  carries its ``tags``, ``references`` and ``comments``. Live session
+  carries its ``tags``, ``references``, ``comments`` and ``design_reviews``. Live session
   bindings (``sessions``) are left out: they name running processes, which
   mean nothing once the document leaves this machine.
 
@@ -30,6 +30,7 @@ from collections.abc import Iterable
 from mait_code.tools.board import service
 from mait_code.tools.board.columns import (
     ARCHIVED,
+    AUTONOMY_AUTO,
     BOARD_ORDER,
     DONE,
     EPIC,
@@ -51,9 +52,11 @@ __all__ = [
     "export_card",
     "export_epic",
     # Formatting
+    "autonomy_text",
     "progress_text",
     "related_text",
     "run_lines",
+    "when",
 ]
 
 MARKDOWN = "markdown"
@@ -80,8 +83,9 @@ def _meta_lines(card: dict) -> list[str]:
         f"- **Status:** {label(card['status'])}",
         f"- **Priority:** {card['priority']}",
     ]
-    if card.get("autonomy"):
-        lines.append(f"- **Autonomy:** {card['autonomy']}")
+    autonomy = autonomy_text(card)
+    if autonomy:
+        lines.append(f"- **Autonomy:** {autonomy}")
     if card["parent"]:
         lines.append(f"- **Epic:** #{card['parent']['id']} {card['parent']['title']}")
     if card["blocked_by"]:
@@ -108,9 +112,27 @@ def related_text(cards: list[dict]) -> str:
     return "; ".join(f"#{c['id']} {c['title']} ({label(c['status'])})" for c in cards)
 
 
-def _when(stamp: str | None) -> str:
+def when(stamp: str | None) -> str:
     """A stored ISO timestamp as ``YYYY-MM-DD HH:MM``."""
     return stamp[:16].replace("T", " ") if stamp else ""
+
+
+def autonomy_text(card: dict) -> str:
+    """A card's autonomy level with its approval state, or ``""`` if unset.
+
+    ``auto (approved via cli, 2026-12-04 10:12)``, or ``auto (unapproved)``
+    when nothing stamped it; other levels read as themselves. Whether an
+    approval is still current is the readiness gate's call, not shown here.
+    """
+    level = card.get("autonomy")
+    if not level:
+        return ""
+    if level != AUTONOMY_AUTO:
+        return level
+    approved = card.get("autonomy_approved_at")
+    if not approved:
+        return f"{level} (unapproved)"
+    return f"{level} (approved via {card['autonomy_approved_via']}, {when(approved)})"
 
 
 def run_lines(run: dict) -> list[str]:
@@ -120,9 +142,9 @@ def run_lines(run: dict) -> list[str]:
     review — <reason>``, the current step marked ``← current``. An ended
     run's header adds ``· ended <when>``.
     """
-    header = f"Run: {run['playbook']} · started {_when(run['started_at'])}"
+    header = f"Run: {run['playbook']} · started {when(run['started_at'])}"
     if run["ended_at"]:
-        header += f" · ended {_when(run['ended_at'])}"
+        header += f" · ended {when(run['ended_at'])}"
     lines = [header]
     for step in run["steps"]:
         line = (
@@ -170,7 +192,7 @@ def card_markdown(card: dict, *, level: int = 1) -> str:
 
     Args:
         card: A card dict as returned by :func:`~mait_code.tools.board.service.get_card`,
-            optionally carrying a ``comments`` list.
+            optionally carrying ``comments`` and ``design_reviews`` lists.
         level: Heading level for the card title; sections render at
             ``level + 1``. Defaults to a standalone document (``# title``).
 
@@ -193,7 +215,7 @@ def card_markdown(card: dict, *, level: int = 1) -> str:
         steps = "\n".join(_run_step_md(step, run["current"]) for step in run["steps"])
         blocks.append(
             f"{_heading(sub, 'Run')}\n\n"
-            f"`{run['playbook']}`, started {_when(run['started_at'])}\n\n{steps}"
+            f"`{run['playbook']}`, started {when(run['started_at'])}\n\n{steps}"
         )
 
     if card["references"]:
@@ -201,6 +223,11 @@ def card_markdown(card: dict, *, level: int = 1) -> str:
             f"- **{r['label']}:** {r['value']}" for r in card["references"]
         )
         blocks.append(f"{_heading(sub, 'References')}\n\n{refs}")
+
+    reviews = card.get("design_reviews") or []
+    if reviews:
+        rendered = "\n\n".join(_comment_md(r) for r in reviews)
+        blocks.append(f"{_heading(sub, 'Design reviews')}\n\n{rendered}")
 
     comments = card.get("comments") or []
     if comments:
@@ -274,12 +301,13 @@ def epic_markdown(epic: dict) -> str:
 def _attach_comments(conn: sqlite3.Connection, cards: list[dict]) -> list[dict]:
     for card in cards:
         card["comments"] = service.get_comments(conn, card["id"])
+        card["design_reviews"] = service.get_design_reviews(conn, card["id"])
         card.pop("sessions", None)
     return cards
 
 
 def export_card(conn: sqlite3.Connection, card_id: int, fmt: str = MARKDOWN) -> str:
-    """Export one card, comments included, as *fmt*.
+    """Export one card, comments and design reviews included, as *fmt*.
 
     Raises:
         service.CardNotFound: If no card has *card_id*.
