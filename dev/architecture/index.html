@@ -3600,6 +3600,69 @@ type is never a duplicate) using two complementary measures:</p>
 </tr>
 </tbody>
 </table>
+<p><strong>Decision log: <code>card_decisions</code></strong></p>
+<table>
+<thead>
+<tr>
+<th>Column</th>
+<th>Type</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>card_id</code> / <code>run_id</code></td>
+<td>INTEGER FK</td>
+<td>References <code>cards(id)</code> and <code>card_runs(id)</code>; <code>ON DELETE CASCADE</code></td>
+</tr>
+<tr>
+<td><code>seq</code></td>
+<td>INTEGER</td>
+<td>The decision's number within its run, shown as <code>D1</code>..<code>Dn</code>; <code>UNIQUE(run_id, seq)</code>, assigned under the write lock</td>
+</tr>
+<tr>
+<td><code>step</code></td>
+<td>TEXT</td>
+<td>The run step it was made in; <code>add</code> refuses a step the run doesn't have</td>
+</tr>
+<tr>
+<td><code>category</code></td>
+<td>TEXT</td>
+<td><code>CHECK</code>: <code>assumption</code>, <code>finding-fixed</code>, <code>finding-rejected</code>, <code>scope</code>, <code>naming</code>, <code>proposed-card</code></td>
+</tr>
+<tr>
+<td><code>choice</code></td>
+<td>TEXT</td>
+<td>What was decided; required</td>
+</tr>
+<tr>
+<td><code>context</code> / <code>alternatives</code> / <code>reasoning</code> / <code>depends_on</code></td>
+<td>TEXT</td>
+<td>Optional free text; <code>depends_on</code> holds the assumptions that must hold for the choice to stay right</td>
+</tr>
+<tr>
+<td><code>decided_by</code></td>
+<td>TEXT</td>
+<td><code>CHECK</code>: <code>claude</code> (the run decided alone) or <code>user</code> (chosen at the time)</td>
+</tr>
+<tr>
+<td><code>status</code></td>
+<td>TEXT</td>
+<td><code>CHECK</code>: <code>open</code>, <code>accepted</code>, <code>overridden</code> (the user chose something else), <code>amended</code> (the choice stands, adjusted)</td>
+</tr>
+<tr>
+<td><code>resolution</code></td>
+<td>TEXT</td>
+<td>The user's note; required for <code>overridden</code> and <code>amended</code></td>
+</tr>
+<tr>
+<td><code>created_at</code> / <code>resolved_at</code></td>
+<td>TEXT</td>
+<td>When it was logged; when it was last resolved</td>
+</tr>
+</tbody>
+</table>
+<p>A card's decision log is its open run's, else its latest run's, so it stays readable after the run ends. Logging or resolving a decision never touches <code>content_updated_at</code>.</p>
 <p><strong>Links table: <code>card_links</code></strong></p>
 <table>
 <thead>
@@ -3786,6 +3849,21 @@ type is never a duplicate) using two complementary measures:</p>
 <td><code>run show</code></td>
 <td>id, --all?, --json?</td>
 <td>Show the card's open run (<code>null</code> with <code>--json</code> when there is none); <code>--all</code> lists every run, open and ended, newest first (<code>[]</code> when there are none)</td>
+</tr>
+<tr>
+<td><code>decision add</code></td>
+<td>id, --step, --category, --choice | --choice-file, --context?, --alternatives?, --reasoning?, --depends-on? (each with a <code>--*-file</code> form), --decided-by?, --status?</td>
+<td>Log a decision in the card's open run; refused without one. <code>--decided-by user --status accepted</code> logs a choice the user already made</td>
+</tr>
+<tr>
+<td><code>decision list</code></td>
+<td>id, --step?, --open?, --all?, --json?</td>
+<td>The decision log of the open run, else the latest (<code>null</code> with <code>--json</code> for a card that never ran); <code>--all</code> lists every run's, newest first</td>
+</tr>
+<tr>
+<td><code>decision resolve</code></td>
+<td>id, decision, status, --note? | --note-file?, --run?; or id, --all-open, accepted, --run?</td>
+<td>Record the user's verdict (<code>accepted</code>, <code>overridden</code>, <code>amended</code>; the last two need a note) on the open-else-latest run's log, or <code>--run</code>'s; no skill grants it</td>
 </tr>
 <tr>
 <td><code>comment</code></td>

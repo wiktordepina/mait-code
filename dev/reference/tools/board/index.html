@@ -5763,7 +5763,10 @@ Epics are left out, as on the board; see :func:<code>export_epic</code>.</p>
 
     <div class="doc doc-contents first">
 
-        <p>Export one card, comments and design reviews included, as <em>fmt</em>.</p>
+        <p>Export one card, comments, design reviews and decisions included, as <em>fmt</em>.</p>
+<p>The decisions are the decision log of the card's open run, else its latest
+(<code>None</code> for a card that has never run). Epic and board exports leave
+decision logs out.</p>
 
 
 <table>
