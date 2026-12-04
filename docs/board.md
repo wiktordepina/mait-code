@@ -176,8 +176,9 @@ refining a card is bound to it as much as one building it.
   that another live session is bound to, so a parallel session can't claim a
   card someone else is refining. `bind N --exclusive` goes further: it refuses
   outright when another live session holds the card, checking and binding in
-  one write-locked transaction, so two sessions can't both win. `/work --auto`
-  binds this way.
+  one write-locked transaction, so two sessions can't both win. It is a check
+  at bind time, not a lock: a later plain `bind` or `move` from another
+  session still succeeds. `/work --auto` binds this way at launch.
 - **Bindings stay honest.** Each records the Claude Code process serving the
   session, and only counts while that process is alive, so a closed session
   drops out without any clean-up. A resumed session keeps its binding, and so
@@ -362,11 +363,16 @@ before every commit.
   moving a forbidden file is caught.
 - **Matching** follows Python's `PurePosixPath.full_match`: `*` stays within
   one path segment, `**` spans any number of them (`**/*.py` matches a
-  top-level `a.py` too), and a glob without wildcards names one file. A
-  directory's contents are `dir/**`; `dir/` would match nothing, so the gate
-  calls it malformed.
+  top-level `a.py` too), and a glob without wildcards names one file. A name
+  containing `*`, `?`, `[` or `]` is read as a glob even so: write such a
+  character inside brackets (`x[[]1[]].py` for `x[1].py`). A directory's
+  contents are `dir/**`; `dir/` would match nothing, so the gate calls it
+  malformed.
 - **In scope** means matching at least one `Allowed:` glob and no
   `Forbidden:` glob. Forbidden wins.
+- **It covers the branch, not the run.** The check sees the diff of the tree
+  it runs in, so it keeps a pull request in scope. A write outside that tree
+  (another checkout, `~/.claude`) is invisible to it.
 
 ## Epics and dependencies
 

@@ -107,6 +107,13 @@ def test_double_star_matches_top_level_files():
     }
 
 
+def test_a_literal_bracket_name_needs_escaping():
+    """Globs read ``[1]`` as a character class, so the docs' escape must hold."""
+    name = ["x[1].py"]
+    assert paths.match_paths(name, ["x[1].py"], [])["outside"] == name
+    assert paths.match_paths(name, ["x[[]1[]].py"], [])["outside"] == []
+
+
 # --- The file set ---
 
 

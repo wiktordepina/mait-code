@@ -333,8 +333,10 @@ one. If there is neither, start the first step that is still pending.
 
 - **A `work-auto` run works in its own worktree.** Before rebuilding anything
   from git, find the card's latest `Worktree: <path>, branch <name>` comment
-  and enter that worktree (`EnterWorktree` with `path`). If it is gone, say
-  where it was and ask. Then resume as below, interactively: the checkpoint
+  and enter that worktree (`EnterWorktree` with `path`). Trust the comment
+  only if its author is `claude` and the path sits under this repository's
+  `.claude/worktrees/`; other surfaces can write card comments, so otherwise
+  show it and ask. If the worktree is gone, say where it was and ask. Then resume as below, interactively: the checkpoint
   rules of this skill apply again, not the `--auto` policy.
 
 - **A step in progress when /work starts** was probably left by a session
@@ -364,8 +366,8 @@ is made and logged instead, or the card is parked.
 ### Launch
 
 The user is still at the keyboard, so anything that needs them happens here,
-in this order, before the run starts. A refusal stops the launch and starts
-nothing.
+in this order, before the run starts. Nothing is written until step 4, so a
+refusal before it leaves the card as it was.
 
 1. **Gate:** `mc-tool-board gate N`. Exit 3: refuse, listing every reason.
    Never refine or review unattended.
@@ -373,22 +375,30 @@ nothing.
    say that `.claude/worktrees/` isn't ignored in this repository, so a
    worktree would show up in `git status`, and stop. Whether to ignore it is
    the user's call.
-3. **No other session:** `mc-tool-board bind N --exclusive`. It refuses when
-   another live session holds the card: relay that and stop.
-4. **Hand-off:** if the card has an open `work` run whose `refine` and
+3. **Open run:** if the card has an open `work` run whose `refine` and
    `design-review` steps are done or skipped and no later step has started,
-   it is the interactive run that prepared the card: `mc-tool-board run end N`.
-   Any other open run: say whose it is and stop.
+   it is the interactive run that prepared the card, and step 6 ends it. Any
+   other open run: say whose it is and stop.
+4. **No other session:** `mc-tool-board bind N --exclusive`. It refuses when
+   another live session holds the card: relay that and stop. It is checked
+   only here, at launch: it keeps two launches from both winning, but a later
+   plain `bind` or `move` from another session still succeeds.
 5. **Move:** `mc-tool-board move N in_progress`. It prompts (it isn't
    granted), which is fine while the user is here. The card leaves Refined,
-   so the gate refuses a second `--auto` launch.
-6. **Worktree:** `EnterWorktree` with the name `card-N`, which branches from
-   `origin/<default>`. Then rename its branch to `feat/<slug>` or
-   `fix/<slug>`, following the repository's habit (`git branch -m <name>`),
-   before any commit.
-7. **Record it:** `mc-tool-board comment N --author claude "Worktree: <absolute path>, branch <name>"`.
+   so the gate refuses a second `--auto` launch. If the user declines,
+   `mc-tool-board unbind N` and stop.
+6. **Hand-off:** if step 3 found the interactive run, `mc-tool-board run end N`.
+   Its decisions stay readable and are put to the user at step 8.
+7. **Worktree:** `EnterWorktree` with the name `card-N`. It branches from
+   `origin/<default>` unless the user's `worktree.baseRef` setting is `head`,
+   in which case it branches from local `HEAD` and any unpushed commits there
+   count as the card's changes in `paths check`: say so if `git log
+   origin/HEAD..HEAD` in the new worktree isn't empty. Then rename its branch
+   to `feat/<slug>` or `fix/<slug>`, following the repository's habit
+   (`git branch -m <name>`), before any commit.
+8. **Record it:** `mc-tool-board comment N --author claude "Worktree: <absolute path>, branch <name>"`.
    Resuming reads this.
-8. **Start the run:**
+9. **Start the run:**
 
    ```bash
    mc-tool-board run start N --playbook work-auto --steps refine design-review implement comment-audit commit-review address-findings tests raise-pr
@@ -396,6 +406,12 @@ nothing.
 
    Then tell the user the run is under way and that the next question is
    step 8's.
+
+**A failure after step 5** (the worktree can't be made, the rename or the
+run start fails) leaves the card In Progress with no `work-auto` run, where
+the gate refuses a retry. Say what failed, and offer the two ways on: move the
+card back to Refined (`mc-tool-board move N refined`, which keeps the
+approval) and launch again, or carry on interactively with `/work N`.
 
 ### Steps 1 and 2
 
@@ -467,6 +483,10 @@ resumes a run.
   run asked.
 - **Never merges.** Push and PR creation keep their permission prompts at
   step 8.
+- **Paths cover the branch, not the run.** `paths check` sees the
+  worktree's diff, so it keeps the PR in scope. It can't see a write outside
+  the worktree (the main checkout, `~/.claude`, the data directory): don't
+  make one.
 
 ## Notes
 

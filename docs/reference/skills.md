@@ -378,7 +378,11 @@ worktree, renames its branch to `feat/...` or `fix/...`, records
 - **Parking.** A contradiction with the card, a stop rule, a failed
   [`paths check`](../board.md#paths-checked) or a test only you can run
   pauses the step with a question and stops. `/work N` resumes it
-  interactively, inside the recorded worktree.
+  interactively, inside the recorded worktree, trusting the record only when
+  Claude wrote it and it points under `.claude/worktrees/`.
+- **A failed launch** after the move to In Progress (no worktree, no run)
+  is reported with the way back: move the card to Refined and launch again,
+  or carry on with `/work N`.
 - **Never weakens a test** to get to green, whatever the card says.
 - **Step 8 is unchanged**: the decisions review and the push question.
 - **Permissions stay on.** It never uses a bypass mode or an auto-approving
