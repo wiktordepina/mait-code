@@ -512,3 +512,30 @@ def test_cli_resolve_with_run(monkeypatch, capsys):
         str(old_run),
     )
     assert capsys.readouterr().out == f"Card #{cid}: accepted 1 open decision(s).\n"
+
+
+def test_accept_open_refuses_open_proposed_cards(board_db: sqlite3.Connection):
+    cid = _card(board_db)
+    _add(board_db, cid, "an assumption")
+    _add(board_db, cid, "card one", category="proposed-card")
+    _add(board_db, cid, "card two", category="proposed-card")
+    with pytest.raises(service.DecisionRefused, match="proposed cards D2, D3"):
+        service.accept_open_decisions(board_db, cid)
+    assert _log(board_db, cid)["decisions"][0]["status"] == DECISION_OPEN
+
+    service.resolve_decision(board_db, cid, 2, DECISION_ACCEPTED, note="added as #9")
+    service.resolve_decision(board_db, cid, 3, DECISION_OVERRIDDEN, note="dropped")
+    assert service.accept_open_decisions(board_db, cid) == 1
+
+
+def test_cli_filtered_list_counts_the_whole_log(monkeypatch, capsys):
+    cid = _cli_card()
+    with connection() as conn:
+        _add(conn, cid, "settled", status=DECISION_ACCEPTED, decided_by=DECIDER_USER)
+        _add(conn, cid, "still open")
+    _main(monkeypatch, "decision", "list", str(cid), "--open")
+    out = capsys.readouterr().out
+    assert out.startswith("Decisions: 1 shown of 2 (1 open) · run ")
+    assert "settled" not in out
+    _main(monkeypatch, "decision", "list", str(cid))
+    assert capsys.readouterr().out.startswith("Decisions: 2 (1 open) · run ")

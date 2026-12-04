@@ -33,6 +33,7 @@ from mait_code.tools.board.columns import (
     AUTONOMY_AUTO,
     BOARD_ORDER,
     DECISION_CATEGORIES,
+    DECISION_OPEN,
     DONE,
     EPIC,
     IN_PROGRESS,
@@ -188,19 +189,27 @@ def _run_tag(run: dict) -> str:
     return tag
 
 
-def decision_lines(group: dict, *, full: bool = True) -> list[str]:
+def decision_lines(
+    group: dict, *, full: bool = True, shown: list[dict] | None = None
+) -> list[str]:
     """A run's decision log as plain text, grouped by category.
 
     *group* is shaped as :func:`~mait_code.tools.board.service.get_decisions`
     returns it. Each decision reads ``D3 [open] (implement, claude) <choice>``;
     with *full*, its context, alternatives, reasoning, dependencies and
-    resolution follow, indented.
+    resolution follow, indented. *shown* is a filtered subset to list in
+    place of the whole log; the header still counts the whole log.
     """
     decisions = group["decisions"]
-    open_count = sum(d["status"] == "open" for d in decisions)
-    lines = [
-        f"Decisions: {len(decisions)} ({open_count} open) · {_run_tag(group['run'])}"
-    ]
+    open_count = sum(d["status"] == DECISION_OPEN for d in decisions)
+    header = f"Decisions: {len(decisions)} ({open_count} open)"
+    if shown is not None:
+        header = (
+            f"Decisions: {len(shown)} shown of {len(decisions)} ({open_count} open)"
+        )
+    lines = [f"{header} · {_run_tag(group['run'])}"]
+    if shown is not None:
+        decisions = shown
     for category, members in _by_category(decisions):
         lines.append(f"  {category}")
         for d in members:

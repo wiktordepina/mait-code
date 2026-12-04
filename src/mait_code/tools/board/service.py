@@ -43,6 +43,7 @@ from mait_code.tools.board.columns import (
     DECISION_ACCEPTED,
     DECISION_CATEGORIES,
     DECISION_OPEN,
+    DECISION_PROPOSED_CARD,
     DECISION_RESOLUTIONS,
     DONE,
     EPIC,
@@ -1565,13 +1566,27 @@ def accept_open_decisions(
     """Accept every open decision in the card's decision log; return how many.
 
     The log is *run_id*'s when given, else chosen as :func:`get_decisions`
-    chooses it. Raises :class:`CardNotFound` for an unknown id and
-    :class:`DecisionRefused` for a card with no runs or a run that isn't the
-    card's.
+    chooses it. Proposed cards are refused rather than accepted in bulk:
+    accepting one means adding its card, which only the caller can do.
+
+    Raises :class:`CardNotFound` for an unknown id and
+    :class:`DecisionRefused` for a card with no runs, a run that isn't the
+    card's, or an open ``proposed-card`` decision in the log.
     """
     with _write_lock(conn):
         _require_row(conn, card_id)
         run_id = _target_run_id(conn, card_id, run_id)
+        proposed = conn.execute(
+            "SELECT seq FROM card_decisions WHERE run_id = ? AND status = ? "
+            "AND category = ? ORDER BY seq",
+            (run_id, DECISION_OPEN, DECISION_PROPOSED_CARD),
+        ).fetchall()
+        if proposed:
+            ids = ", ".join(f"D{seq}" for (seq,) in proposed)
+            raise DecisionRefused(
+                f"card #{card_id}: proposed cards {ids} are still open; add or "
+                f"drop each one before accepting the rest"
+            )
         now = _now()
         count = conn.execute(
             "UPDATE card_decisions SET status = ?, resolved_at = ? "

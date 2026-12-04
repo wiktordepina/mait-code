@@ -249,8 +249,12 @@ mc-tool-board decision resolve 12 --all-open accepted
   every run's.
 - **Resolving is yours.** No skill grants `decision resolve`, so every
   resolution prompts. Logging is granted, though, and nothing but the
-  playbook's rules stops it from marking a choice as yours: that is why
-  `/work` shows you the settled decisions too, not only the open ones.
+  playbook's rules stops it from marking a choice as yours. `/work` relies
+  on showing you the whole log before the push question, settled decisions
+  included, and it skips that review only when the log is empty.
+- **Proposed cards are settled one by one.** `--all-open accepted` refuses
+  while a `proposed-card` decision is open, so an approved card is never
+  marked accepted without being added.
 - **Earlier runs.** `resolve --run ID` settles a decision in a run other than
   the open-else-latest one, such as a run replaced by `run start --replace`.
 

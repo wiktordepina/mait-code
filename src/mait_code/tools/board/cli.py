@@ -995,21 +995,31 @@ def cmd_decision_list(args):
             )
         except service.CardNotFound:
             _not_found(args.id)
-    for group in groups:
-        group["decisions"] = [
+    filtered = args.step is not None or args.open
+    shown = [
+        [
             d
             for d in group["decisions"]
             if (args.step is None or d["step"] == args.step)
             and (not args.open or d["status"] == DECISION_OPEN)
         ]
+        for group in groups
+    ]
 
     if args.json:
+        for group, kept in zip(groups, shown):
+            group["decisions"] = kept
         payload = groups if args.all else (groups[0] if groups else None)
         print(json.dumps(payload, indent=2))
     elif not groups:
         print(f"Card #{args.id} has no runs, so no decisions.")
     else:
-        print("\n\n".join("\n".join(export.decision_lines(g)) for g in groups))
+        print(
+            "\n\n".join(
+                "\n".join(export.decision_lines(g, shown=kept if filtered else None))
+                for g, kept in zip(groups, shown)
+            )
+        )
 
 
 def cmd_decision_resolve(args):

@@ -253,7 +253,10 @@ deploy they own) pauses the step with what they need to do as the reason.
 ## Step 8: `raise-pr`
 
 1. **Review the decisions** (`mc-tool-board decision list N`). Show the
-   whole log, grouped by category. List every open decision with its ID,
+   whole log, grouped by category. Also check
+   `mc-tool-board decision list N --all --open`: decisions an earlier run
+   left open (after `run start --replace`) are put to the user here too, and
+   resolved with `--run <its run id>`. List every open decision with its ID,
    choice and reasoning, and the proposed cards. Then list the settled ones
    (logged as the user's at the time) compactly, one line each, so nothing
    is settled without the user seeing it. The user can accept all, override
@@ -266,12 +269,14 @@ deploy they own) pauses the step with what they need to do as the reason.
    - an override or amendment is resolved with
      `mc-tool-board decision resolve N D<k> overridden|amended --note "<how>"`;
    - once the user accepts the rest,
-     `mc-tool-board decision resolve N --all-open accepted`.
+     `mc-tool-board decision resolve N --all-open accepted`. It refuses while
+     a proposed card is still open, so settle each of those first.
 
    An override or amendment that changes code is made now and committed
    (`/commit`, no push), and step 6's rules for a second `/pre-pr-review`
    apply to it. That can log new decisions, so repeat this review until none
-   is open. Skip it, saying so, when the run made no open decisions.
+   is open. Skip it, saying so, only when the log is empty: a log with no
+   open decisions still has its settled ones shown.
 2. **Summarise the run:** the steps done; the steps skipped, with their
    reasons; whether the last pre-PR review covered the current `HEAD` (the
    latest "Pre-PR review covered" comment names its sha; list any commits
@@ -328,7 +333,8 @@ one. If there is neither, start the first step that is still pending.
   - *Step 6's baseline:* the diff size at that sha
     (`git diff --stat <base>...<sha>`).
   - *The decisions made so far* are on the card:
-    `mc-tool-board decision list N`.
+    `mc-tool-board decision list N`, and any an earlier run left open in
+    `decision list N --all --open`.
 
 ## Notes
 
