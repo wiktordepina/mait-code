@@ -3029,6 +3029,12 @@ way the card assumes, while they are still cheap to fix.</p>
 <li>Writes nothing until you approve. Then it edits the card, adds a comment
    saying what the review changed, and adds the cards you accepted. It asks
    before linking <code>blocks</code>, and <code>mc-tool-board link</code> is outside its grant</li>
+<li>Once you've decided on every finding, records the review on the card with
+   <code>mc-tool-board design-review record</code>: the reviewer's report word for word,
+   then what was decided on each finding. It records one even when nothing
+   changed, and it is the only skill granted that command. The
+   <a href="../../board/#the-readiness-gate">readiness gate</a> accepts a review only from
+   one of these records</li>
 </ol>
 <div class="admonition warning">
 <p class="admonition-title">The card carries framing too</p>
@@ -3075,6 +3081,13 @@ own directory is expected; a write anywhere else is a bug in the review.</p>
 change, and reports what it understands the card to ask for, findings ranked
 High, Medium and Low with a suggested resolution each, any objection to the
 direction, proposed cards, and what it checked and found fine.</p>
+<p>When a card carries the readiness sections (Rubric, Paths, Stop rules), it
+judges whether they are true, which the gate can't: whether a check backs the
+Oracle score, whether Blast radius and Reversibility match the code the card
+will touch, whether the Paths globs cover it, and whether each stop rule is
+concrete. When the card is meant for <code>auto</code>, it also runs
+<code>mc-tool-board gate N --json</code> for format slips and flags a Testing strategy
+that needs you. Scores are judged against the installed board skill's rules.</p>
 <p>It is read-only on the same terms as <code>pre-pr-reviewer</code>, scratch directory
 included, and also <strong>writes nothing to the board</strong>: what reaches the board is
 the user's call, made after reading the review.</p>

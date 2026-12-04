@@ -5546,7 +5546,7 @@ all-projects export.</p>
             <td class="doc-param-details">
               <div class="doc-md-description">
                 <p>A card dict as returned by :func:<code>~mait_code.tools.board.service.get_card</code>,
-optionally carrying a <code>comments</code> list.</p>
+optionally carrying <code>comments</code> and <code>design_reviews</code> lists.</p>
               </div>
               <p>
                   <span class="doc-param-annotation">
@@ -5763,7 +5763,7 @@ Epics are left out, as on the board; see :func:<code>export_epic</code>.</p>
 
     <div class="doc doc-contents first">
 
-        <p>Export one card, comments included, as <em>fmt</em>.</p>
+        <p>Export one card, comments and design reviews included, as <em>fmt</em>.</p>
 
 
 <table>
@@ -6250,8 +6250,9 @@ against every rule, and each failing one is reported.</p>
 <p>Returns <code>None</code> if a bullet isn't an <code>Allowed:</code> or <code>Forbidden:</code> line,
 a label appears twice, a line holds text outside its backticked globs
 (an unquoted glob would otherwise be dropped), or a glob isn't
-repo-relative (absolute, or with a <code>..</code> part). Globs are the backticked spans of each line. Format only: a
-glob as broad as <code>**</code> passes, since its breadth is a refinement choice.</p>
+repo-relative (absolute, or with a <code>..</code> part). Globs are the backticked
+spans of each line. Format only: a glob as broad as <code>**</code> passes, since
+its breadth is a refinement choice.</p>
 
 
     </div>
@@ -7103,8 +7104,9 @@ that is unknown or not an epic.</p>
 
         <p>Update arbitrary card columns, bumping <code>updated_at</code>.</p>
 <p>Pass column names as keyword arguments (e.g. <code>title=..</code>,
-<code>acceptance_criteria=..</code>); <code>autonomy=None</code> clears the autonomy level.
-A changed title, description or acceptance stamps <code>content_updated_at</code>.
+<code>acceptance_criteria=..</code>); <code>autonomy=None</code> clears the autonomy level,
+and any autonomy change withdraws the card's approval. A changed project,
+title, description or acceptance stamps <code>content_updated_at</code>.
 <em>parent_id</em> moves the card into that epic, or out of any with <code>None</code>;
 leave it out to keep the current one. Every
 change is checked first and written in one transaction, so a refused
@@ -7113,8 +7115,9 @@ field leaves the card exactly as it was - the parent included.</p>
 :class:<code>CardNotFound</code> if the id (or <em>parent_id</em>) is unknown and
 :class:<code>RelationError</code> for <code>kind</code>, a <em>parent_id</em> that breaks the rules
 of :func:<code>set_parent</code>, or a <code>project</code> that would move a card to
-:data:<code>EPIC_PROJECT</code> or an epic off it, and :class:<code>ValueError</code> for an
-unknown autonomy level; a no-op (no fields) is the caller's concern.</p>
+:data:<code>EPIC_PROJECT</code> or an epic off it, :class:<code>ApprovalRequired</code> for
+<code>autonomy="auto"</code> (see :func:<code>approve_card</code>), and :class:<code>ValueError</code>
+for an unknown autonomy level or an approval column; a no-op (no fields) is the caller's concern.</p>
 
 
     </div>
@@ -7733,12 +7736,13 @@ many were deleted.</p>
     <div class="doc doc-contents first">
 
         <p>Move a card to <code>refined</code>, optionally setting description/acceptance.</p>
-<p><em>autonomy</em> sets the card's autonomy level, or clears it with <code>None</code>;
-leave it out to keep the current one. A changed description or
-acceptance stamps <code>content_updated_at</code>, as a title change does in
-:func:<code>edit_card</code>.</p>
+<p><em>autonomy</em> sets the card's autonomy level, or clears it with <code>None</code>,
+and withdraws any approval; leave it out to keep the current one. A
+changed description or acceptance stamps <code>content_updated_at</code>, as a
+title change does in :func:<code>edit_card</code>.</p>
 <p>Keeps the card's session bindings: a session may refine the card it is
-working on. Raises :class:<code>CardNotFound</code> if the id is unknown and
+working on. Raises :class:<code>CardNotFound</code> if the id is unknown,
+:class:<code>ApprovalRequired</code> for <code>auto</code> (see :func:<code>approve_card</code>) and
 :class:<code>ValueError</code> for an unknown autonomy level.</p>
 
 

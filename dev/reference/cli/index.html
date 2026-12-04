@@ -4743,8 +4743,9 @@ are ignored. Dangling links into the source tree are pruned.</p>
         <p>Merge mait-code's settings into a user's existing settings.</p>
 <p>Returns a new dict; does not mutate either input. The merge replaces
 mait-code-owned hook entries and MCP servers with the source's
-versions, then propagates all user settings as <code>MAIT_CODE_*</code>
-environment variables. Other user keys are preserved verbatim.</p>
+versions, propagates all user settings as <code>MAIT_CODE_*</code>
+environment variables, and adds :data:<code>MAIT_CODE_ASK_RULES</code> to
+<code>permissions.ask</code>. Other user keys are preserved verbatim.</p>
 
 
 <table>
@@ -4876,8 +4877,9 @@ environment variables. Other user keys are preserved verbatim.</p>
 :data:<code>MAIT_CODE_HOOK_PREFIX</code>. MCP servers are removed by name from
 :data:<code>MAIT_CODE_MCP_SERVERS</code>. Every <code>MAIT_CODE_*</code> env entry is
 removed, and the mait-companion folder is dropped from
-:data:<code>PLUGIN_DIRS_ENV</code> (other plugin folders are kept). Empty
-top-level sections are dropped.</p>
+:data:<code>PLUGIN_DIRS_ENV</code> (other plugin folders are kept), and
+:data:<code>MAIT_CODE_ASK_RULES</code> from <code>permissions.ask</code>. Empty top-level
+sections are dropped.</p>
 
 
 <table>
