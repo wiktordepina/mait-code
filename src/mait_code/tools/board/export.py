@@ -32,6 +32,8 @@ from mait_code.tools.board.columns import (
     ARCHIVED,
     AUTONOMY_AUTO,
     BOARD_ORDER,
+    DECISION_CATEGORIES,
+    DECISION_OPEN,
     DONE,
     EPIC,
     IN_PROGRESS,
@@ -53,6 +55,7 @@ __all__ = [
     "export_epic",
     # Formatting
     "autonomy_text",
+    "decision_lines",
     "progress_text",
     "related_text",
     "run_lines",
@@ -159,6 +162,88 @@ def run_lines(run: dict) -> list[str]:
     return lines
 
 
+#: A decision's optional text fields, in display order, with their labels.
+_DECISION_FIELDS = (
+    ("context", "context"),
+    ("alternatives", "alternatives"),
+    ("reasoning", "reasoning"),
+    ("depends_on", "depends on"),
+    ("resolution", "resolution"),
+)
+
+
+def _by_category(decisions: list[dict]) -> list[tuple[str, list[dict]]]:
+    """Decisions grouped by category, in :data:`DECISION_CATEGORIES` order."""
+    return [
+        (category, group)
+        for category in DECISION_CATEGORIES
+        if (group := [d for d in decisions if d["category"] == category])
+    ]
+
+
+def _run_tag(run: dict) -> str:
+    """``run 12 · work · started <when>``, plus ``· ended <when>`` once ended."""
+    tag = f"run {run['id']} · {run['playbook']} · started {when(run['started_at'])}"
+    if run["ended_at"]:
+        tag += f" · ended {when(run['ended_at'])}"
+    return tag
+
+
+def decision_lines(
+    group: dict, *, full: bool = True, shown: list[dict] | None = None
+) -> list[str]:
+    """A run's decision log as plain text, grouped by category.
+
+    *group* is shaped as :func:`~mait_code.tools.board.service.get_decisions`
+    returns it. Each decision reads ``D3 [open] (implement, claude) <choice>``;
+    with *full*, its context, alternatives, reasoning, dependencies and
+    resolution follow, indented. *shown* is a filtered subset to list in
+    place of the whole log; the header still counts the whole log.
+    """
+    decisions = group["decisions"]
+    open_count = sum(d["status"] == DECISION_OPEN for d in decisions)
+    header = f"Decisions: {len(decisions)} ({open_count} open)"
+    if shown is not None:
+        header = (
+            f"Decisions: {len(shown)} shown of {len(decisions)} ({open_count} open)"
+        )
+    lines = [f"{header} · {_run_tag(group['run'])}"]
+    if shown is not None:
+        decisions = shown
+    for category, members in _by_category(decisions):
+        lines.append(f"  {category}")
+        for d in members:
+            lines.append(
+                f"    {d['id']} [{d['status']}] ({d['step']}, {d['decided_by']}) "
+                f"{d['choice']}"
+            )
+            if not full:
+                continue
+            for key, name in _DECISION_FIELDS:
+                if d[key]:
+                    body = d[key].replace("\n", "\n" + " " * (10 + len(name)))
+                    lines.append(f"        {name}: {body}")
+    return lines
+
+
+def _decisions_md(group: dict) -> str:
+    """A run's decision log as markdown: a run line, then one list per category."""
+    blocks = [f"From {_run_tag(group['run'])}."]
+    for category, members in _by_category(group["decisions"]):
+        items = []
+        for d in members:
+            item = (
+                f"- **{d['id']}** ({d['status']}, {d['step']}, "
+                f"by {d['decided_by']}): {d['choice']}"
+            )
+            for key, name in _DECISION_FIELDS:
+                if d[key]:
+                    item += f"\n  - *{name}:* " + d[key].replace("\n", "\n    ")
+            items.append(item)
+        blocks.append(f"**{category}**\n\n" + "\n".join(items))
+    return "\n\n".join(blocks)
+
+
 def progress_text(progress: dict) -> str:
     """``3/7 done · 1 waiting · 2 in progress`` for an epic's ``progress``."""
     parts = [f"{progress[DONE]}/{progress['total']} done"]
@@ -217,6 +302,10 @@ def card_markdown(card: dict, *, level: int = 1) -> str:
             f"{_heading(sub, 'Run')}\n\n"
             f"`{run['playbook']}`, started {when(run['started_at'])}\n\n{steps}"
         )
+
+    decisions = card.get("decisions")
+    if decisions and decisions["decisions"]:
+        blocks.append(f"{_heading(sub, 'Decisions')}\n\n{_decisions_md(decisions)}")
 
     if card["references"]:
         refs = "\n".join(
@@ -307,7 +396,11 @@ def _attach_comments(conn: sqlite3.Connection, cards: list[dict]) -> list[dict]:
 
 
 def export_card(conn: sqlite3.Connection, card_id: int, fmt: str = MARKDOWN) -> str:
-    """Export one card, comments and design reviews included, as *fmt*.
+    """Export one card, comments, design reviews and decisions included, as *fmt*.
+
+    The decisions are the decision log of the card's open run, else its latest
+    (``None`` for a card that has never run). Epic and board exports leave
+    decision logs out.
 
     Raises:
         service.CardNotFound: If no card has *card_id*.
@@ -319,6 +412,7 @@ def export_card(conn: sqlite3.Connection, card_id: int, fmt: str = MARKDOWN) -> 
     if card is None:
         raise service.CardNotFound(card_id)
     _attach_comments(conn, [card])
+    card["decisions"] = service.get_decisions(conn, card_id)
     if fmt == JSON:
         return json.dumps(card, indent=2)
     return card_markdown(card)

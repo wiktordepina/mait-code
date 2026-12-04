@@ -361,6 +361,23 @@ Free-form tags ride alongside a card's status. `blocked` is the first consumer: 
 | `card_run_steps.reason` | TEXT | Why a step was skipped (required) or paused (optional) |
 | `card_run_steps.started_at` / `finished_at` | TEXT | Set and cleared by the step rules in `service.set_step` |
 
+**Decision log: `card_decisions`**
+
+| Column | Type | Description |
+|--------|------|-------------|
+| `card_id` / `run_id` | INTEGER FK | References `cards(id)` and `card_runs(id)`; `ON DELETE CASCADE` |
+| `seq` | INTEGER | The decision's number within its run, shown as `D1`..`Dn`; `UNIQUE(run_id, seq)`, assigned under the write lock |
+| `step` | TEXT | The run step it was made in; `add` refuses a step the run doesn't have |
+| `category` | TEXT | `CHECK`: `assumption`, `finding-fixed`, `finding-rejected`, `scope`, `naming`, `proposed-card` |
+| `choice` | TEXT | What was decided; required |
+| `context` / `alternatives` / `reasoning` / `depends_on` | TEXT | Optional free text; `depends_on` holds the assumptions that must hold for the choice to stay right |
+| `decided_by` | TEXT | `CHECK`: `claude` (the run decided alone) or `user` (chosen at the time) |
+| `status` | TEXT | `CHECK`: `open`, `accepted`, `overridden` (the user chose something else), `amended` (the choice stands, adjusted) |
+| `resolution` | TEXT | The user's note; required for `overridden` and `amended` |
+| `created_at` / `resolved_at` | TEXT | When it was logged; when it was last resolved |
+
+A card's decision log is its open run's, else its latest run's, so it stays readable after the run ends. Logging or resolving a decision never touches `content_updated_at`.
+
 **Links table: `card_links`**
 
 | Column | Type | Description |
@@ -415,6 +432,9 @@ Manually-driven kanban board. Claude in the live session acts as the worker ("pi
 | `run step` | id, step, status, --reason? | Set one step (by position or exact name) to `pending`/`in_progress`/`done`/`skipped`/`paused` |
 | `run end` | id | End the card's open run, keeping it as history |
 | `run show` | id, --all?, --json? | Show the card's open run (`null` with `--json` when there is none); `--all` lists every run, open and ended, newest first (`[]` when there are none) |
+| `decision add` | id, --step, --category, --choice \| --choice-file, --context?, --alternatives?, --reasoning?, --depends-on? (each with a `--*-file` form), --decided-by?, --status? | Log a decision in the card's open run; refused without one. `--decided-by user --status accepted` logs a choice the user already made |
+| `decision list` | id, --step?, --open?, --all?, --json? | The decision log of the open run, else the latest (`null` with `--json` for a card that never ran); `--all` lists every run's, newest first |
+| `decision resolve` | id, decision, status, --note? \| --note-file?, --run?; or id, --all-open, accepted, --run? | Record the user's verdict (`accepted`, `overridden`, `amended`; the last two need a note) on the open-else-latest run's log, or `--run`'s; no skill grants it |
 | `comment` | id, body \| --body-file, --author? | Append a comment (author `me` or `claude`) |
 | `edit` | id, --title?, --description? \| --description-file?, --priority?, --acceptance? \| --acceptance-file?, --project?, --parent? | Edit card fields; `--parent none` takes the card out of its epic |
 | `remove` | id | Delete a card permanently (cascades comments) |

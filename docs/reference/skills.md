@@ -339,8 +339,17 @@ so the board, the TUI and the companion mod's step row show where it is:
 - **Skippable steps.** Any step can be skipped with a reason, which the board
   records in the run and as a card comment. Step 8's question is never skipped.
 - **Checkpoints.** It stops and asks at once when the work contradicts the
-  card; small assumptions are batched and reported when the step ends. A step
-  waiting on you is marked `paused`, with the question as its reason.
+  card. A step waiting on you is marked `paused`, with the question as its
+  reason.
+- **Decision log.** Every choice it makes without asking (a small assumption,
+  a name, a scope call, a follow-up worth a card) goes in the run's
+  [decision log](../board.md#the-decision-log) as it's made, so it survives
+  `/clear`. Your live verdicts on review findings are logged as already
+  accepted. Before the push question, step 8 shows you the whole log and
+  puts every open decision to you: accept all, override or amend any by ID
+  (settled ones included), and approve or drop each proposed card. An override that changes code is committed first, and the
+  review repeats until nothing is open. The PR body ends with a Decisions
+  section.
 - **Raising the PR.** One yes covers the push and the PR. The PR is raised
   with the skill named by the `pr-skill` setting, or `gh pr create` when it's
   empty or the skill can't be invoked, and its text follows `/outward-comms`.

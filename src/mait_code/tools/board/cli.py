@@ -44,6 +44,12 @@ from mait_code.tools.board.columns import (
     ARCHIVED,
     AUTONOMY_LEVELS,
     BOARD_ORDER,
+    DECIDER_CLAUDE,
+    DECIDERS,
+    DECISION_ACCEPTED,
+    DECISION_CATEGORIES,
+    DECISION_OPEN,
+    DECISION_RESOLUTIONS,
     DONE,
     EPIC,
     IN_REVIEW,
@@ -276,6 +282,7 @@ def _card_payload(conn, card_id: int) -> dict:
         _not_found(card_id)
     card["comments"] = service.get_comments(conn, card_id)
     card["design_reviews"] = service.get_design_reviews(conn, card_id)
+    card["decisions"] = service.get_decisions(conn, card_id)
     return card
 
 
@@ -416,6 +423,7 @@ def cmd_show(args):
             _not_found(args.id)
         comments = service.get_comments(conn, args.id)
         reviews = service.get_design_reviews(conn, args.id)
+        decisions = service.get_decisions(conn, args.id)
         progress = (
             service.get_epic(conn, args.id)["progress"]
             if card["kind"] == EPIC
@@ -425,6 +433,7 @@ def cmd_show(args):
     if args.json:
         card["comments"] = comments
         card["design_reviews"] = reviews
+        card["decisions"] = decisions
         print(json.dumps(card, indent=2))
         return
 
@@ -466,6 +475,10 @@ def cmd_show(args):
     if card["run"]:
         print("")
         print("\n".join(export.run_lines(card["run"])))
+    if decisions and decisions["decisions"]:
+        # Choices only; 'decision list' carries the reasoning.
+        print("")
+        print("\n".join(export.decision_lines(decisions, full=False)))
     if card["references"]:
         print(f"\nReferences ({len(card['references'])}):")
         for position, ref in enumerate(card["references"], 1):
@@ -940,6 +953,112 @@ def _run_show_all(args):
         print(f"Card #{args.id} has no runs.")
     else:
         print("\n\n".join("\n".join(export.run_lines(run)) for run in runs))
+
+
+# --- Decisions ---
+
+#: ``decision add`` text options that also take a ``--*-file`` form.
+_DECISION_TEXT = ("choice", "context", "alternatives", "reasoning", "depends_on")
+
+
+def cmd_decision_add(args):
+    _resolve_text_files(args, *_DECISION_TEXT)
+    with connection() as conn:
+        try:
+            seq = service.add_decision(
+                conn,
+                args.id,
+                step=args.step,
+                category=args.category,
+                choice=args.choice or "",
+                context=args.context,
+                alternatives=args.alternatives,
+                reasoning=args.reasoning,
+                depends_on=args.depends_on,
+                decided_by=args.decided_by,
+                status=args.status,
+            )
+        except service.CardNotFound:
+            _not_found(args.id)
+        except (service.DecisionRefused, ValueError) as exc:
+            _fail(f"{exc}.")
+        _print_card(conn, args, args.id, f"Card #{args.id}: logged D{seq}.")
+
+
+def cmd_decision_list(args):
+    with connection() as conn:
+        try:
+            groups = (
+                service.list_decisions(conn, args.id)
+                if args.all
+                else [g for g in [service.get_decisions(conn, args.id)] if g]
+            )
+        except service.CardNotFound:
+            _not_found(args.id)
+    filtered = args.step is not None or args.open
+    shown = [
+        [
+            d
+            for d in group["decisions"]
+            if (args.step is None or d["step"] == args.step)
+            and (not args.open or d["status"] == DECISION_OPEN)
+        ]
+        for group in groups
+    ]
+
+    if args.json:
+        for group, kept in zip(groups, shown):
+            group["decisions"] = kept
+        payload = groups if args.all else (groups[0] if groups else None)
+        print(json.dumps(payload, indent=2))
+    elif not groups:
+        print(f"Card #{args.id} has no runs, so no decisions.")
+    else:
+        print(
+            "\n\n".join(
+                "\n".join(export.decision_lines(g, shown=kept if filtered else None))
+                for g, kept in zip(groups, shown)
+            )
+        )
+
+
+def cmd_decision_resolve(args):
+    _resolve_text_files(args, "note")
+    targets = args.targets
+    seq, status = 0, DECISION_ACCEPTED
+    if args.all_open:
+        if targets != [DECISION_ACCEPTED]:
+            _fail(
+                f"--all-open takes one status, {DECISION_ACCEPTED}: "
+                f"'decision resolve {args.id} --all-open {DECISION_ACCEPTED}'."
+            )
+        if args.note:
+            _fail("--all-open takes no note.")
+    elif len(targets) != 2:
+        _fail("give a decision and a status, e.g. 'decision resolve N D3 accepted'.")
+    else:
+        decision, status = targets
+        if status not in DECISION_RESOLUTIONS:
+            _fail(f"status must be one of: {', '.join(DECISION_RESOLUTIONS)}.")
+        try:
+            seq = service.parse_decision_id(decision)
+        except ValueError as exc:
+            _fail(f"{exc}.")
+    with connection() as conn:
+        try:
+            if args.all_open:
+                count = service.accept_open_decisions(conn, args.id, run_id=args.run)
+                message = f"Card #{args.id}: accepted {count} open decision(s)."
+            else:
+                service.resolve_decision(
+                    conn, args.id, seq, status, note=args.note, run_id=args.run
+                )
+                message = f"Card #{args.id}: D{seq} → {status}."
+        except service.CardNotFound:
+            _not_found(args.id)
+        except service.DecisionRefused as exc:
+            _fail(f"{exc}.")
+        _print_card(conn, args, args.id, message)
 
 
 def cmd_archive(args):
@@ -1459,6 +1578,103 @@ def main():
         help="Emit the run as JSON (null if none; a list with --all)",
     )
     p_run_show.set_defaults(func=cmd_run_show)
+
+    p_dec = sub.add_parser(
+        "decision", help="Log a playbook run's decisions and record their review"
+    )
+    dec_sub = p_dec.add_subparsers(dest="decision_command", required=True)
+
+    p_dec_add = dec_sub.add_parser(
+        "add", help="Log a decision in the card's open run; prints its D-number"
+    )
+    p_dec_add.add_argument("id", type=int, help="Card ID")
+    p_dec_add.add_argument(
+        "--step", required=True, help="The open run's step it was made in"
+    )
+    p_dec_add.add_argument(
+        "--category", required=True, choices=DECISION_CATEGORIES, help="Its kind"
+    )
+    for name, help_text in (
+        ("choice", "What was decided (required)"),
+        ("context", "The situation that called for it"),
+        ("alternatives", "What else was possible"),
+        ("reasoning", "Why this choice"),
+        ("depends-on", "The assumptions that must hold for it to stay right"),
+    ):
+        group = p_dec_add.add_mutually_exclusive_group(required=name == "choice")
+        group.add_argument(f"--{name}", help=help_text)
+        group.add_argument(
+            f"--{name}-file", metavar="PATH", help="Read it from a file under /tmp"
+        )
+    p_dec_add.add_argument(
+        "--decided-by",
+        choices=DECIDERS,
+        default=DECIDER_CLAUDE,
+        help="claude (decided alone, the default) or user (chosen at the time)",
+    )
+    p_dec_add.add_argument(
+        "--status",
+        choices=(DECISION_OPEN, DECISION_ACCEPTED),
+        default=DECISION_OPEN,
+        help="open (awaits review, the default) or accepted (already settled)",
+    )
+    p_dec_add.add_argument("--json", action="store_true", help="Emit the card as JSON")
+    p_dec_add.set_defaults(func=cmd_decision_add)
+
+    p_dec_list = dec_sub.add_parser(
+        "list",
+        help="Show the decision log of the open run, else the latest run "
+        "(unlike 'run show', which shows only an open run)",
+    )
+    p_dec_list.add_argument("id", type=int, help="Card ID")
+    p_dec_list.add_argument("--step", help="Only decisions made in this step")
+    p_dec_list.add_argument(
+        "--open", action="store_true", help="Only decisions still awaiting review"
+    )
+    p_dec_list.add_argument(
+        "--all", action="store_true", help="Every run's log, newest run first"
+    )
+    p_dec_list.add_argument(
+        "--json",
+        action="store_true",
+        help="Emit JSON (null if the card never ran; a list with --all)",
+    )
+    p_dec_list.set_defaults(func=cmd_decision_list)
+
+    p_dec_resolve = dec_sub.add_parser(
+        "resolve",
+        help="Record the user's verdict on a decision (open run, else latest); "
+        "always the user's call",
+    )
+    p_dec_resolve.add_argument("id", type=int, help="Card ID")
+    p_dec_resolve.add_argument(
+        "targets",
+        nargs="+",
+        metavar="[DECISION] STATUS",
+        help=f"A decision (D3) and one of {', '.join(DECISION_RESOLUTIONS)}; "
+        f"with --all-open, just {DECISION_ACCEPTED}",
+    )
+    p_dec_resolve.add_argument(
+        "--all-open", action="store_true", help="Accept every open decision"
+    )
+    p_dec_resolve.add_argument(
+        "--run",
+        type=int,
+        metavar="ID",
+        help="Resolve in this run's log (see 'decision list --all'), "
+        "not the open-else-latest one",
+    )
+    p_dec_note = p_dec_resolve.add_mutually_exclusive_group()
+    p_dec_note.add_argument(
+        "--note", help="How it changed (needed for overridden and amended)"
+    )
+    p_dec_note.add_argument(
+        "--note-file", metavar="PATH", help="Read the note from a file under /tmp"
+    )
+    p_dec_resolve.add_argument(
+        "--json", action="store_true", help="Emit the card as JSON"
+    )
+    p_dec_resolve.set_defaults(func=cmd_decision_resolve)
 
     p_bind = sub.add_parser("bind", help="Bind a Claude Code session to an open card")
     p_bind.add_argument("id", type=int, help="Card ID")

@@ -95,7 +95,7 @@ For multi-line or markdown text, write it with the Write tool to a file in the s
 - Comment: `mc-tool-board comment N "<note>" [--author claude]`, or `--body-file <path>` in place of the note.
 - References (label->value links on a card): `mc-tool-board ref add N <label> <value>` - *value* is a URL, a `file://` path, or a bare ID. List them with `mc-tool-board ref list N`, remove one by its 1-based position with `mc-tool-board ref remove N <position>`. Cards carry these as a structured References field.
 - Show one card with its comments and references: `mc-tool-board show N`.
-- Every mutating subcommand (`add`, `move`, `refine`, `review`, `complete`, `block`/`unblock`, `tag`/`untag`, `ref add`/`ref remove`, `archive`, `bind`/`unbind`, `comment`, `edit`, `remove`, `link`/`unlink`, `epic promote`, `run start`/`run step`/`run end`) accepts `--json`, emitting the affected card after the mutation in the `show --json` shape - e.g. `add ... --json` returns the new card's id without parsing prose. `remove --json` emits the card as it was before deletion.
+- Every mutating subcommand (`add`, `move`, `refine`, `review`, `complete`, `block`/`unblock`, `tag`/`untag`, `ref add`/`ref remove`, `archive`, `bind`/`unbind`, `comment`, `edit`, `remove`, `link`/`unlink`, `epic promote`, `run start`/`run step`/`run end`, `decision add`/`decision resolve`) accepts `--json`, emitting the affected card after the mutation in the `show --json` shape - e.g. `add ... --json` returns the new card's id without parsing prose. `remove --json` emits the card as it was before deletion.
 
 ### Playbook runs
 
@@ -105,6 +105,7 @@ A playbook skill records where a card is in its run; you only drive these when a
 - `mc-tool-board run step N <position|name> <pending|in_progress|done|skipped|paused> [--reason ...]`. A skip needs `--reason` and the board adds the card comment itself - don't post another. Only one step can be in progress.
 - `mc-tool-board run end N` once the playbook has reported on the run; nothing ends it automatically except completing, archiving or promoting the card.
 - `mc-tool-board run show N [--json]` for the open run; `show` includes it too. Add `--all` for every run on the card, ended ones included, newest first - how earlier attempts went.
+- A run's **decision log** holds the choices the playbook made in place of asking: `mc-tool-board decision add N --step S --category C --choice "..."` while the run is open, read with `mc-tool-board decision list N [--open] [--step S] [--all] [--json]` (the open run's log, else the latest run's). `mc-tool-board decision resolve N D<k> accepted|overridden|amended [--note ...]`, or `resolve N --all-open accepted`, records the user's verdict: run it only on their word. No skill grants it, so it always prompts. Add `--run ID` (from `list --all`) to settle an earlier run's decisions. `--all-open` refuses while a proposed card is open: add or drop each one first.
 
 ### Viewing
 

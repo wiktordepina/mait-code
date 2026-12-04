@@ -221,6 +221,43 @@ mc-tool-board run end 12
   newest first, each ended one with its end time. An ended run has no
   current step, even if it ended with a step still in progress.
 
+### The decision log
+
+A run also keeps a **decision log**: every choice the playbook made in place
+of asking you, each numbered `D1`..`Dn` within the run, with what it chose,
+the alternatives, the reasoning and what it depends on. You review the open
+ones before the pull request is raised.
+
+```bash
+mc-tool-board decision add 12 --step implement --category naming --choice "call it decision_lines" \
+  --reasoning "matches run_lines"
+mc-tool-board decision list 12 --open
+mc-tool-board decision resolve 12 D1 overridden --note "call it render_decisions"
+mc-tool-board decision resolve 12 --all-open accepted
+```
+
+- **Categories:** `assumption`, `scope`, `naming`, `finding-fixed`,
+  `finding-rejected` and `proposed-card`.
+- **Who decided.** A choice you made at the time (a review finding you picked
+  live) is logged `--decided-by user --status accepted`, so it isn't put to
+  you again.
+- **Statuses:** `open`, `accepted`, `overridden` (you chose something else) or
+  `amended` (the choice stands, adjusted). The last two need a note.
+- **Which run.** `decision list`, `decision resolve`, `show` and the card
+  export read the open run's log, else the latest run's, so the log stays
+  readable after the run ends and the card goes to review. `list --all` shows
+  every run's.
+- **Resolving is yours.** No skill grants `decision resolve`, so every
+  resolution prompts. Logging is granted, though, and nothing but the
+  playbook's rules stops it from marking a choice as yours. `/work` relies
+  on showing you the whole log before the push question, settled decisions
+  included, and it skips that review only when the log is empty.
+- **Proposed cards are settled one by one.** `--all-open accepted` refuses
+  while a `proposed-card` decision is open, so an approved card is never
+  marked accepted without being added.
+- **Earlier runs.** `resolve --run ID` settles a decision in a run other than
+  the open-else-latest one, such as a run replaced by `run start --replace`.
+
 `/work N` is the playbook mait-code ships: it takes a card from refinement to
 a raised pull request in eight steps (`refine`, `design-review`, `implement`,
 `comment-audit`, `commit-review`, `address-findings`, `tests`, `raise-pr`),
@@ -341,6 +378,9 @@ mc-tool-board epic show 170                         # its members, column by col
 - **New cards from old keep their epic.** A card split off during refinement,
   or a follow-up spotted while working, is added with `--from`: it joins the
   origin's epic and gets a `from` → `#N` reference, so you can trace it back.
+  Inside a `/work` run, a follow-up spotted outside a review is logged as a
+  proposed card in the [decision log](#the-decision-log) instead, and added
+  with `--from` only once you approve it.
   `--parent` still wins — `--parent none` keeps it out of any epic.
 
   ```bash
@@ -395,6 +435,7 @@ Every card carries:
 | **Testing strategy** | Not a field but a section at the end of the description: a paragraph reading exactly `**Testing strategy**`, then a bullet per chosen strategy. The board skill writes it when it refines a card, choosing from your [`testing_strategies.md`](setup.md#testing-strategies-claudemait-code-datatesting_strategiesmd); `/work` reads it at its test step. Cards refined in the TUI, with `mc-tool-board refine` or through the remote API don't get one automatically. |
 | **Autonomy** | `auto`, `assisted` or `manual`: how far the card may run without you. Unset until refinement suggests one and you confirm it. Set `assisted` or `manual` with `refine`/`edit --autonomy` (`none` clears it), and `auto` only with [`approve`](#approving-auto); `A` on the TUI's card screen sets any of them, asking you to confirm `auto`. Lowering the level withdraws an approval. Shown, with `auto`'s approval state, in `show`, `export` and the TUI's meta line. Only an approved `auto` passes the [readiness gate](#the-readiness-gate). |
 | **Design reviews** | A record of each design review: when, by whom, and the report. `show` lists the dates and authors; `show --json` and exports carry the reports. Written with `design-review record`, usually by the `/design-review` skill. |
+| **Decisions** | The [decision log](#the-decision-log) of the card's open run, else its latest. `show` lists each decision's number, status and choice; `show --json`, `decision list` and the card export carry the reasoning. |
 | **Readiness sections** | `**Rubric**`, `**Paths**` and `**Stop rules**`: sections in the description, before the Testing strategy, written when a card is proposed for `auto`. See [the readiness gate](#the-readiness-gate). |
 | **References** | An ordered list of `label → value` links — a PR, a ticket, a file, a spec. Kept out of the description so they stay tidy and clickable. |
 | **Tags** | Free-form labels that ride alongside status (`blocked`, `urgent`, …). |
@@ -576,6 +617,12 @@ mc-tool-board run step ID <position|name> <pending|in_progress|done|skipped|paus
 mc-tool-board run end ID [--json]
 mc-tool-board run show ID [--json]                                        # the open run, or null
 mc-tool-board run show ID --all [--json]                                  # every run, newest first, or []
+
+# Decision log (the open run's, else the latest run's)
+mc-tool-board decision add ID --step S --category C --choice "..." [--context|--alternatives|--reasoning|--depends-on ...] [--decided-by claude|user] [--status open|accepted] [--json]
+mc-tool-board decision list ID [--step S] [--open] [--all] [--json]       # null / [] when the card never ran
+mc-tool-board decision resolve ID D<n> accepted|overridden|amended [--note ...] [--run RUN] [--json]
+mc-tool-board decision resolve ID --all-open accepted [--run RUN] [--json]
 
 # Sessions (any open card; defaults come from $CLAUDE_CODE_SESSION_ID / $CLAUDE_PID)
 mc-tool-board bind ID [--session ID --pid PID] [--json]                  # bind a session (--session needs --pid)
