@@ -10,6 +10,20 @@ don't change the public surface. Everything is still in flux.
 
 ## [Unreleased]
 
+### Changed
+
+- **The design reviewer judges the readiness sections.** When a card carries
+  Rubric, Paths or Stop rules, `/design-review`'s reviewer checks them against
+  the code the card will touch: a real check behind the Oracle score, a Blast
+  radius and Reversibility that fit the change, Paths that cover it, and stop
+  rules a run can act on. For a card meant for `auto` it also runs
+  `mc-tool-board gate N --json` for format slips and flags a Testing strategy
+  that needs you. The gate checks the format; the reviewer now checks the
+  substance.
+- **`docs/board.md` states the full Blast radius rule**, with the CI gating
+  and shared test infrastructure examples and the docs and non-gating CI
+  exemption the board skill already gave.
+
 ## [0.94.0] — 2026-12-04
 
 ### Added
