@@ -39,8 +39,8 @@ def test_ensure_schema_idempotent(board_db: sqlite3.Connection):
     ensure_schema(board_db)
     ensure_schema(board_db)
     versions = board_db.execute("SELECT version FROM schema_version").fetchall()
-    assert len(versions) == 9
-    assert versions[-1][0] == 9
+    assert len(versions) == 10
+    assert versions[-1][0] == 10
 
 
 def test_migration_blocked_becomes_refined_with_tag(tmp_path):

@@ -88,6 +88,51 @@ STEP_STATUSES: tuple[str, ...] = (
 )
 
 
+#: ``card_decisions.category`` values: what kind of choice a playbook run made
+#: in place of asking.
+DECISION_ASSUMPTION = "assumption"
+DECISION_FINDING_FIXED = "finding-fixed"
+DECISION_FINDING_REJECTED = "finding-rejected"
+DECISION_SCOPE = "scope"
+DECISION_NAMING = "naming"
+DECISION_PROPOSED_CARD = "proposed-card"
+DECISION_CATEGORIES: tuple[str, ...] = (
+    DECISION_ASSUMPTION,
+    DECISION_FINDING_FIXED,
+    DECISION_FINDING_REJECTED,
+    DECISION_SCOPE,
+    DECISION_NAMING,
+    DECISION_PROPOSED_CARD,
+)
+
+#: ``card_decisions.status`` values. ``open`` awaits the user's review;
+#: ``overridden`` means the user chose something else, ``amended`` that the
+#: choice stands with an adjustment.
+DECISION_OPEN = "open"
+DECISION_ACCEPTED = "accepted"
+DECISION_OVERRIDDEN = "overridden"
+DECISION_AMENDED = "amended"
+DECISION_STATUSES: tuple[str, ...] = (
+    DECISION_OPEN,
+    DECISION_ACCEPTED,
+    DECISION_OVERRIDDEN,
+    DECISION_AMENDED,
+)
+#: Statuses a resolution may set. ``overridden`` and ``amended`` change the
+#: choice, so they need a note saying how.
+DECISION_RESOLUTIONS: tuple[str, ...] = (
+    DECISION_ACCEPTED,
+    DECISION_OVERRIDDEN,
+    DECISION_AMENDED,
+)
+
+#: ``card_decisions.decided_by`` values: the run deciding alone, or the user
+#: choosing at the time (a review finding picked live).
+DECIDER_CLAUDE = "claude"
+DECIDER_USER = "user"
+DECIDERS: tuple[str, ...] = (DECIDER_CLAUDE, DECIDER_USER)
+
+
 def is_valid_status(status: str) -> bool:
     """Return True if ``status`` is one of the fixed columns."""
     return status in ALL_STATUSES
@@ -113,6 +158,22 @@ __all__ = [
     "BLOCKS",
     "BOARD_ORDER",
     "CARD",
+    "DECIDERS",
+    "DECIDER_CLAUDE",
+    "DECIDER_USER",
+    "DECISION_ACCEPTED",
+    "DECISION_AMENDED",
+    "DECISION_ASSUMPTION",
+    "DECISION_CATEGORIES",
+    "DECISION_FINDING_FIXED",
+    "DECISION_FINDING_REJECTED",
+    "DECISION_NAMING",
+    "DECISION_OPEN",
+    "DECISION_OVERRIDDEN",
+    "DECISION_PROPOSED_CARD",
+    "DECISION_RESOLUTIONS",
+    "DECISION_SCOPE",
+    "DECISION_STATUSES",
     "DONE",
     "EPIC",
     "EPIC_PROJECT",

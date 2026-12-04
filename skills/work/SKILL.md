@@ -3,7 +3,7 @@ name: work
 description: Drive one board card through the dev flow - refine, design review, implement, comment audit, commit and pre-PR review, address findings, run the agreed tests, raise a PR - recording each step on the card. Only when the user runs /work N.
 argument-hint: "<card id>"
 disable-model-invocation: true
-allowed-tools: Bash(mc-tool-board show:*), Bash(mc-tool-board gate:*), Bash(mc-tool-board summary --json), Bash(mc-tool-board bind:*), Bash(mc-tool-board run step:*), Bash(mc-tool-board run end:*), Bash(mc-tool-board run show:*), Bash(mc-tool-board edit:*), Bash(mc-tool-board refine:*), Bash(mc-tool-board comment:*), Bash(mc-tool-board review:*), Bash(mait-code identity show testing_strategies:*), Bash(mait-code settings get pr-skill --json), Bash(git rev-parse --abbrev-ref origin/HEAD)
+allowed-tools: Bash(mc-tool-board show:*), Bash(mc-tool-board gate:*), Bash(mc-tool-board summary --json), Bash(mc-tool-board bind:*), Bash(mc-tool-board run step:*), Bash(mc-tool-board run end:*), Bash(mc-tool-board run show:*), Bash(mc-tool-board edit:*), Bash(mc-tool-board refine:*), Bash(mc-tool-board comment:*), Bash(mc-tool-board decision add:*), Bash(mc-tool-board decision list:*), Bash(mc-tool-board review:*), Bash(mait-code identity show testing_strategies:*), Bash(mait-code settings get pr-skill --json), Bash(git rev-parse --abbrev-ref origin/HEAD)
 ---
 
 # /work
@@ -72,11 +72,42 @@ The same rules hold in every step:
   answered.
 - **Small assumptions:** choices the card doesn't settle and the user
   probably won't mind (a name, a file location, a message wording) don't stop
-  the step. Make them, keep a list, and report them together when the step
-  ends, so the user can overturn any.
+  the step. Make them and log each one in the decision log (below) as you
+  make it, so the user can overturn any, and none is lost on `/clear`.
 - **Waiting on the user** for anything else (an approval, a restart, a manual
   check only they can do): `paused`, with what you're waiting for as the
   reason.
+
+## Decision log
+
+Every choice the run makes in place of asking goes on the card, in the open
+run's decision log, at the moment it is made:
+
+```bash
+mc-tool-board decision add N --step <step> --category <category> --choice "<what>" \
+  [--context ...] [--alternatives ...] [--reasoning ...] [--depends-on ...]
+```
+
+- **Categories:** `assumption` (the small assumptions above), `scope` (what
+  the change does or doesn't cover), `naming`, `finding-fixed` and
+  `finding-rejected` (a review finding's outcome), and `proposed-card`
+  (follow-up work).
+- **Fields:** `--choice` is required. Fill in the rest when they help a reader
+  judge the choice later. `--depends-on` names the assumptions that must hold
+  for the choice to stay right. Each also takes a `--*-file` form for long
+  text, under the same rules as the other board file options.
+- **Choices the user made at the time** are logged as settled:
+  `--decided-by user --status accepted`. Step 8 lists only what the run
+  decided alone (`open`), so the user is never asked twice.
+- **Follow-up work** spotted outside a review is logged as a `proposed-card`,
+  not raised mid-step. Step 8 adds the ones the user approves. Follow-ups a
+  review skill offers (`/design-review`, `/pre-pr-review`) are still decided
+  there, as that skill says.
+- **Reading it:** `mc-tool-board decision list N` (`--step S`, `--open`,
+  `--json`). It shows the open run's log, else the latest run's.
+- **Resolving is the user's call.** `decision resolve` isn't granted to this
+  skill or any other: its permission prompt is the user's sign-off. Run it
+  only in step 8's decisions review, on the user's verdict.
 
 ## Starting
 
@@ -139,8 +170,10 @@ the user to run `mait-code update`. Ask the user to confirm the choice.
 ## Step 2: `design-review`
 
 Invoke `/design-review N` and follow it: relay the review, verify its claims,
-and fold in what the user approves. It ends by recording the review on the
-card, which is what the readiness gate reads. The design-review skill doesn't
+and fold in what the user approves. Log the user's verdict on each finding
+(`finding-fixed` for one folded in, `finding-rejected` for one turned down)
+with `--decided-by user --status accepted`. It ends by recording the review on
+the card, which is what the readiness gate reads. The design-review skill doesn't
 touch the run; this step does. If the card changed materially, re-read it
 before step 3.
 
@@ -159,7 +192,9 @@ prompt is their approval.
 - Build against the acceptance criteria and follow the repository's own
   conventions (`CLAUDE.md`, `CONTRIBUTING.md`). Run its checks (the lint,
   format, typecheck and test commands those files name) as you go.
-- At the end of the step, report the batched assumptions.
+- At the end of the step, list this step's decisions
+  (`mc-tool-board decision list N --step implement`) so the user can overturn
+  any now rather than at step 8.
 
 ## Step 4: `comment-audit`
 
@@ -173,7 +208,8 @@ branch adds or changes. Fix what it finds that the user agrees with.
   isn't spent on what a linter would catch.
 - Invoke `/commit` to commit the work. **Do not push.**
 - Then invoke `/pre-pr-review`, which reviews the committed range cold.
-  Relay its findings as that skill says, then record what it covered, so a
+  Relay its findings as that skill says, and log the user's verdict on each,
+  as in step 2. Then record what it covered, so a
   later session can tell reviewed commits from new ones:
   `mc-tool-board comment N --author claude "Pre-PR review covered <base>...<short sha of HEAD>"`.
 - Before marking the step done, note the base and the size of the reviewed
@@ -183,7 +219,8 @@ branch adds or changes. Fix what it finds that the user agrees with.
 ## Step 6: `address-findings`
 
 Fix the findings the user wants fixed, and commit them (`/commit`, no push).
-Skip the step, with a reason, if there was nothing to fix.
+Skip the step, with a reason, if there was nothing to fix. A choice made while
+fixing one that the user didn't settle is logged like any other.
 
 Then offer a second `/pre-pr-review` when any of these hold (and record its
 coverage with a comment, as in step 5):
@@ -210,26 +247,47 @@ deploy they own) pauses the step with what they need to do as the reason.
 
 ## Step 8: `raise-pr`
 
-1. **Summarise the run:** the steps done; the steps skipped, with their
+1. **Review the decisions** (`mc-tool-board decision list N --open`). List
+   every open decision, grouped by category, with its ID, choice and
+   reasoning, and the proposed cards. The user can accept all, override or
+   amend any by ID, and approve or drop each proposed card. Then, on their
+   word:
+   - an approved proposed card is added with
+     `mc-tool-board add "<title>" --from N`, and resolved `accepted` with the
+     note "added as #<new id>"; a dropped one is resolved `overridden`;
+   - an override or amendment is resolved with
+     `mc-tool-board decision resolve N D<k> overridden|amended --note "<how>"`;
+   - once the user accepts the rest,
+     `mc-tool-board decision resolve N --all-open accepted`.
+
+   An override or amendment that changes code is made now and committed
+   (`/commit`, no push), and step 6's rules for a second `/pre-pr-review`
+   apply to it. That can log new decisions, so repeat this review until none
+   is open. Skip it, saying so, when the run made no open decisions.
+2. **Summarise the run:** the steps done; the steps skipped, with their
    reasons; whether the last pre-PR review covered the current `HEAD` (the
    latest "Pre-PR review covered" comment names its sha; list any commits
    after it as unreviewed); and the test results.
-2. **Ask** whether to push and raise the PR. One yes covers both. This
+3. **Ask** whether to push and raise the PR. One yes covers both. This
    question is never skipped.
-3. On a yes, in this order:
+4. On a yes, in this order:
    1. Decide who raises it: `mait-code settings get pr-skill --json`. If
       `value` names a skill that exists and can be invoked, it raises the PR.
       If the value is empty, the skill can't be found or invoked, or the
       command fails (no settings file, an older mait-code), use
       `gh pr create`, and say which you used.
    2. Draft the PR title and body with `/outward-comms`, unless the PR skill
-      writes its own.
+      writes its own. The body ends with a compact **Decisions** section: one
+      line per decision with its final state, overrides and amendments
+      marked. Leave it out when the run made no decisions. A PR skill that
+      writes its own body gets the section as text to include, and the
+      summary says that including it was up to that skill.
    3. Push the branch (`git push -u origin <branch>`), unless the PR skill
       pushes itself. It isn't granted, so it goes through the permission
       prompt.
    4. Raise the PR with the PR skill, or `gh pr create` with the drafted
       title and body.
-4. Then, in this order:
+5. Then, in this order:
 
    ```bash
    mc-tool-board run step N raise-pr done
@@ -261,8 +319,8 @@ one. If there is neither, start the first step that is still pending.
     (`git log --oneline <sha>..HEAD`).
   - *Step 6's baseline:* the diff size at that sha
     (`git diff --stat <base>...<sha>`).
-  - *Batched assumptions* from an earlier session are gone: say so rather than
-    guessing at them.
+  - *The decisions made so far* are on the card:
+    `mc-tool-board decision list N`.
 
 ## Notes
 
@@ -273,7 +331,7 @@ one. If there is neither, start the first step that is still pending.
   prefix would let more through: `run start` is left out because a grant would
   also allow `--replace`, and `move` because it can archive or complete a
   card. Neither is granted here; another skill used earlier in the session may
-  grant it. Read-only git (`log`, `diff`) isn't granted either: `--output`
+  grant it. `decision resolve` is the user's sign-off, so no skill grants it. Read-only git (`log`, `diff`) isn't granted either: `--output`
   makes both write a file, and they run fine prompted or sandboxed.
 - **The run outlives the session.** It sits on the card, so `/clear`, a
   restart or another day picks up where it stopped, via *Resuming*.

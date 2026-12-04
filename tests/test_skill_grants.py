@@ -27,6 +27,12 @@ SKILLS_DIR = Path(__file__).resolve().parent.parent / "skills"
 FORBIDDEN = {
     "mc-tool-board remove 3": "destructive and unrecoverable by the board's own docs",
     "mc-tool-board approve 3": "sets a card to run unattended; always the user's call",
+    "mc-tool-board decision resolve 3 D1 accepted": (
+        "records the user's verdict on a decision; the prompt is their sign-off"
+    ),
+    "mc-tool-board decision resolve 3 --all-open accepted": (
+        "accepts a whole decision log; the prompt is the user's sign-off"
+    ),
     "mc-tool-memory delete 3": "irreversible memory deletion",
     "mc-tool-memory reindex": "rebuilds the whole index",
     "mc-tool-memory restore": "overwrites the store",
@@ -135,3 +141,19 @@ def test_owned_commands_are_granted_only_by_their_skill(command: str) -> None:
         if any(perms.matches_command(p, command) for p in patterns)
     )
     assert granting == [OWNED[command]]
+
+
+#: Commands a skill must grant, mapped to that skill: the ones it runs at
+#: every step, where a prompt each time would only train the user to say yes.
+REQUIRED = {
+    "mc-tool-board decision add 3 --step implement --category assumption --choice x": (
+        "work"
+    ),
+    "mc-tool-board decision list 3 --json": "work",
+}
+
+
+@pytest.mark.parametrize("command", sorted(REQUIRED))
+def test_required_commands_are_granted(command: str) -> None:
+    skill = REQUIRED[command]
+    assert any(perms.matches_command(p, command) for p in GRANTS[skill])

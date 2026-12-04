@@ -184,6 +184,38 @@ MIGRATIONS: list[tuple[int, str, MigrationBody]] = [
             "ON card_design_reviews(card_id)",
         ],
     ),
+    (
+        10,
+        "Add card_decisions (a playbook run's decision log)",
+        [
+            """CREATE TABLE IF NOT EXISTS card_decisions (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                card_id INTEGER NOT NULL REFERENCES cards(id) ON DELETE CASCADE,
+                run_id INTEGER NOT NULL REFERENCES card_runs(id) ON DELETE CASCADE,
+                seq INTEGER NOT NULL,
+                step TEXT NOT NULL,
+                category TEXT NOT NULL CHECK (category IN (
+                    'assumption', 'finding-fixed', 'finding-rejected',
+                    'scope', 'naming', 'proposed-card'
+                )),
+                choice TEXT NOT NULL CHECK (length(trim(choice)) > 0),
+                context TEXT,
+                alternatives TEXT,
+                reasoning TEXT,
+                depends_on TEXT,
+                decided_by TEXT NOT NULL CHECK (decided_by IN ('claude', 'user')),
+                status TEXT NOT NULL DEFAULT 'open' CHECK (status IN (
+                    'open', 'accepted', 'overridden', 'amended'
+                )),
+                resolution TEXT,
+                created_at TEXT NOT NULL,
+                resolved_at TEXT,
+                UNIQUE (run_id, seq)
+            )""",
+            "CREATE INDEX IF NOT EXISTS idx_card_decisions_card "
+            "ON card_decisions(card_id)",
+        ],
+    ),
 ]
 
 

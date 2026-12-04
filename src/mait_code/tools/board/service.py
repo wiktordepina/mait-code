@@ -38,6 +38,12 @@ from mait_code.tools.board.columns import (
     BLOCKS,
     BOARD_ORDER,
     CARD,
+    DECIDER_CLAUDE,
+    DECIDERS,
+    DECISION_ACCEPTED,
+    DECISION_CATEGORIES,
+    DECISION_OPEN,
+    DECISION_RESOLUTIONS,
     DONE,
     EPIC,
     EPIC_PROJECT,
@@ -59,13 +65,16 @@ __all__ = [
     "ApprovalRequired",
     "CardClosed",
     "CardNotFound",
+    "DecisionRefused",
     "EpicOrigin",
     "InheritedEpicClosed",
     "LinkCycle",
     "RelationError",
     "RunRefused",
+    "accept_open_decisions",
     "add_card",
     "add_comment",
+    "add_decision",
     "add_link",
     "add_reference",
     "add_tag",
@@ -82,10 +91,12 @@ __all__ = [
     "epic_without_open_members",
     "get_card",
     "get_comments",
+    "get_decisions",
     "get_design_reviews",
     "get_epic",
     "get_run",
     "list_cards",
+    "list_decisions",
     "list_epics",
     "list_projects",
     "list_references",
@@ -93,6 +104,7 @@ __all__ = [
     "list_tags",
     "move_card",
     "next_refined",
+    "parse_decision_id",
     "promote_epic",
     "record_design_review",
     "prune_stale_bindings",
@@ -103,6 +115,7 @@ __all__ = [
     "remove_link",
     "remove_reference",
     "remove_tag",
+    "resolve_decision",
     "review_card",
     "set_parent",
     "set_references",
@@ -169,6 +182,15 @@ class RunRefused(ValueError):
     run (without ``replace``), a step list it can't address, an unknown step,
     a change with no open run, a second step in progress, or a reason given
     or missing where the step rules say otherwise.
+    """
+
+
+class DecisionRefused(ValueError):
+    """A decision-log change the board refuses; the message names the card.
+
+    Raised for logging a decision with no open run or against a step the run
+    doesn't have, and for resolving one on a card with no runs, an unknown
+    decision, or an override or amendment with no note.
     """
 
 
@@ -1301,6 +1323,245 @@ def end_run(conn: sqlite3.Connection, card_id: int) -> None:
         now = _now()
         conn.execute("UPDATE card_runs SET ended_at = ? WHERE id = ?", (now, run_id))
         _touch_run(conn, card_id, run_id, now)
+
+
+# --- Decisions ---
+
+
+_DECISION_COLUMNS = (
+    "seq, step, category, choice, context, alternatives, reasoning, depends_on, "
+    "decided_by, status, resolution, created_at, resolved_at"
+)
+_DECISION_KEYS = tuple(col.strip() for col in _DECISION_COLUMNS.split(","))
+
+
+def _decision_dict(row: tuple) -> dict:
+    decision = dict(zip(_DECISION_KEYS, row))
+    return {"id": f"D{decision['seq']}", **decision}
+
+
+def _decision_run_row(conn: sqlite3.Connection, card_id: int) -> tuple | None:
+    """The run decisions are read from: the open one, else the latest."""
+    return conn.execute(
+        "SELECT id, playbook, started_at, ended_at FROM card_runs "
+        "WHERE card_id = ? ORDER BY ended_at IS NULL DESC, id DESC LIMIT 1",
+        (card_id,),
+    ).fetchone()
+
+
+def _decision_group(conn: sqlite3.Connection, run_row: tuple) -> dict:
+    run_id, playbook, started_at, ended_at = run_row
+    rows = conn.execute(
+        f"SELECT {_DECISION_COLUMNS} FROM card_decisions WHERE run_id = ? ORDER BY seq",
+        (run_id,),
+    ).fetchall()
+    return {
+        "run": {
+            "id": run_id,
+            "playbook": playbook,
+            "started_at": started_at,
+            "ended_at": ended_at,
+        },
+        "decisions": [_decision_dict(row) for row in rows],
+    }
+
+
+def _clean(text: str | None) -> str | None:
+    text = text.strip() if text else None
+    return text or None
+
+
+def get_decisions(conn: sqlite3.Connection, card_id: int) -> dict | None:
+    """Return the decision log of a card's open run, else of its latest run.
+
+    The shape is ``{"run": {"id", "playbook", "started_at", "ended_at"},
+    "decisions": [...]}``, decisions in ``seq`` order, each carrying its
+    ``id`` (``D<seq>``). Falling back to the latest run keeps the log
+    readable after the playbook ends its run, which happens before the card
+    goes to review. ``None`` when the card has never had a run.
+
+    Raises :class:`CardNotFound` if the id is unknown.
+    """
+    _require_row(conn, card_id)
+    run_row = _decision_run_row(conn, card_id)
+    return _decision_group(conn, run_row) if run_row else None
+
+
+def list_decisions(conn: sqlite3.Connection, card_id: int) -> list[dict]:
+    """Return the decision log of every run on a card, newest run first.
+
+    Each entry is shaped as :func:`get_decisions` returns it; a run with no
+    decisions is included with an empty list. Raises :class:`CardNotFound`
+    if the id is unknown.
+    """
+    _require_row(conn, card_id)
+    rows = conn.execute(
+        "SELECT id, playbook, started_at, ended_at FROM card_runs "
+        "WHERE card_id = ? ORDER BY id DESC",
+        (card_id,),
+    ).fetchall()
+    return [_decision_group(conn, row) for row in rows]
+
+
+def add_decision(
+    conn: sqlite3.Connection,
+    card_id: int,
+    *,
+    step: str,
+    category: str,
+    choice: str,
+    context: str | None = None,
+    alternatives: str | None = None,
+    reasoning: str | None = None,
+    depends_on: str | None = None,
+    decided_by: str = DECIDER_CLAUDE,
+    status: str = DECISION_OPEN,
+) -> int:
+    """Log a decision in a card's open run; return its ``seq``.
+
+    *step* must name a step of the open run. *status* is ``open`` for a
+    choice awaiting review, or ``accepted`` for one the user made at the time
+    (with *decided_by* ``user``). The ``seq`` is assigned under the write
+    lock, so two sessions bound to the card never share a number. The
+    card's ``content_updated_at`` is left alone: a decision is not a change
+    to what the card asks for, so it never makes an approval stale.
+
+    Raises :class:`CardNotFound` for an unknown id, :class:`ValueError` for a
+    category, decider or status outside its set or a blank choice, and
+    :class:`DecisionRefused` when the card has no open run or the run has no
+    such step.
+    """
+    if category not in DECISION_CATEGORIES:
+        raise ValueError(f"unknown decision category {category!r}")
+    if decided_by not in DECIDERS:
+        raise ValueError(f"unknown decider {decided_by!r}")
+    if status not in (DECISION_OPEN, DECISION_ACCEPTED):
+        raise ValueError(f"a new decision is open or accepted, not {status!r}")
+    choice = _clean(choice) or ""
+    if not choice:
+        raise ValueError("a decision needs a choice")
+    step = step.strip()
+    with _write_lock(conn):
+        _require_row(conn, card_id)
+        run_id = _open_run_id(conn, card_id)
+        if run_id is None:
+            raise DecisionRefused(
+                f"card #{card_id} has no open run; decisions are logged in one"
+            )
+        known = conn.execute(
+            "SELECT 1 FROM card_run_steps WHERE run_id = ? AND name = ?",
+            (run_id, step),
+        ).fetchone()
+        if known is None:
+            raise DecisionRefused(f"card #{card_id}: the open run has no step {step!r}")
+        seq = conn.execute(
+            "SELECT COALESCE(MAX(seq), 0) + 1 FROM card_decisions WHERE run_id = ?",
+            (run_id,),
+        ).fetchone()[0]
+        now = _now()
+        conn.execute(
+            "INSERT INTO card_decisions (card_id, run_id, seq, step, category, "
+            "choice, context, alternatives, reasoning, depends_on, decided_by, "
+            "status, created_at, resolved_at) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (
+                card_id,
+                run_id,
+                seq,
+                step,
+                category,
+                choice,
+                _clean(context),
+                _clean(alternatives),
+                _clean(reasoning),
+                _clean(depends_on),
+                decided_by,
+                status,
+                now,
+                now if status != DECISION_OPEN else None,
+            ),
+        )
+        _touch_run(conn, card_id, run_id, now)
+    return seq
+
+
+def parse_decision_id(text: str) -> int:
+    """Read ``D3``, ``d3`` or ``3`` as the decision number 3.
+
+    Raises :class:`ValueError` for anything else.
+    """
+    raw = text.strip()
+    digits = raw[1:] if raw[:1] in ("D", "d") else raw
+    if not digits.isdecimal() or int(digits) < 1:
+        raise ValueError(f"not a decision id: {text!r} (expected D1, D2, ...)")
+    return int(digits)
+
+
+def resolve_decision(
+    conn: sqlite3.Connection,
+    card_id: int,
+    seq: int,
+    status: str,
+    *,
+    note: str | None = None,
+) -> None:
+    """Record the user's verdict on decision *seq* of the card's decision log.
+
+    The log is the open run's, else the latest run's (see
+    :func:`get_decisions`), so a run already ended can still be resolved.
+    ``overridden`` and ``amended`` need a *note*; a decision may be resolved
+    again, replacing its verdict and note.
+
+    Raises :class:`CardNotFound` for an unknown id, :class:`ValueError` for a
+    status outside :data:`DECISION_RESOLUTIONS`, and :class:`DecisionRefused`
+    for a card with no runs, an unknown decision or a missing note.
+    """
+    if status not in DECISION_RESOLUTIONS:
+        raise ValueError(f"a decision resolves to one of {DECISION_RESOLUTIONS}")
+    note = _clean(note)
+    with _write_lock(conn):
+        _require_row(conn, card_id)
+        if status != DECISION_ACCEPTED and not note:
+            raise DecisionRefused(f"card #{card_id}: {status} needs a note saying how")
+        run_row = _decision_run_row(conn, card_id)
+        if run_row is None:
+            raise DecisionRefused(f"card #{card_id} has no runs, so no decisions")
+        run_id = run_row[0]
+        now = _now()
+        updated = conn.execute(
+            "UPDATE card_decisions SET status = ?, resolution = ?, resolved_at = ? "
+            "WHERE run_id = ? AND seq = ?",
+            (status, note, now, run_id, seq),
+        ).rowcount
+        if not updated:
+            raise DecisionRefused(
+                f"card #{card_id}: run {run_id} has no decision D{seq}"
+            )
+        _touch_run(conn, card_id, run_id, now)
+
+
+def accept_open_decisions(conn: sqlite3.Connection, card_id: int) -> int:
+    """Accept every open decision in the card's decision log; return how many.
+
+    The log is chosen as :func:`get_decisions` chooses it. Raises
+    :class:`CardNotFound` for an unknown id and :class:`DecisionRefused` for
+    a card with no runs.
+    """
+    with _write_lock(conn):
+        _require_row(conn, card_id)
+        run_row = _decision_run_row(conn, card_id)
+        if run_row is None:
+            raise DecisionRefused(f"card #{card_id} has no runs, so no decisions")
+        run_id = run_row[0]
+        now = _now()
+        count = conn.execute(
+            "UPDATE card_decisions SET status = ?, resolved_at = ? "
+            "WHERE run_id = ? AND status = ?",
+            (DECISION_ACCEPTED, now, run_id, DECISION_OPEN),
+        ).rowcount
+        if count:
+            _touch_run(conn, card_id, run_id, now)
+    return count
 
 
 # --- Mutations ---
