@@ -1313,7 +1313,12 @@ def main():
         "record", help="Record a design review, its report as the body"
     )
     p_dr_record.add_argument("id", type=int, help="Card ID")
-    p_dr_record.add_argument("--author", choices=AUTHORS, default="me")
+    p_dr_record.add_argument(
+        "--author",
+        choices=AUTHORS,
+        required=True,
+        help="Who is recording the review; no default, as it is provenance",
+    )
     p_dr_body = p_dr_record.add_mutually_exclusive_group(required=True)
     p_dr_body.add_argument("--body", help="The review report")
     p_dr_body.add_argument(

@@ -209,8 +209,8 @@ def _check_review(card: dict, reviewed: str | None, reasons: list[Reason]) -> No
         reasons.append(
             Reason(
                 "changed_after_review",
-                "the title, description or acceptance criteria changed after "
-                "the latest design review",
+                "the project, title, description or acceptance criteria "
+                "changed after the latest design review",
             )
         )
 
@@ -230,8 +230,8 @@ def _check_approval(card: dict, reviewed: str | None, reasons: list[Reason]) -> 
         reasons.append(
             Reason(
                 "changed_after_approval",
-                "the title, description or acceptance criteria changed after "
-                "auto was approved",
+                "the project, title, description or acceptance criteria "
+                "changed after auto was approved",
             )
         )
     if _after(reviewed, approved):

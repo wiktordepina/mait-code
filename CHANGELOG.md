@@ -24,16 +24,17 @@ don't change the public surface. Everything is still in flux.
   TUI's card screen sets the level too, with a confirm for `auto`. Lowering
   the level withdraws an approval.
 - **`mc-tool-board design-review record N`** stores a design review with its
-  report. `/design-review` writes one at the end of every review, standalone
-  or inside `/work`, and is the only skill granted the command. `show` lists
+  report and a required `--author`. `/design-review` writes one at the end
+  of every review, standalone or inside `/work`, and is the only skill
+  granted the command. `show` lists
   the records; `show --json` and exports carry the reports.
 - **`mc-tool-board gate N`, the readiness gate.** Says whether a card may run
   to a pull request unattended: exit 0 when it may, 3 when it may not, with
   every failing reason and a stable code in `--json`. It needs a Refined card
   with acceptance criteria, a Testing strategy, three new description
   sections (`**Rubric**`, `**Paths**` and `**Stop rules**`), a design-review
-  record newer than its last content change, and an approval of `auto`
-  newer than both. Refine, review, then approve last.
+  record newer than its last change to project, title, description or
+  criteria, and an approval of `auto` newer than both. Refine, review, then approve last.
 - **The `/board` and `/work` skills write the new level and sections** at
   refinement, but never `auto`: an agreed `auto` is noted in a comment until
   you approve it. `/work` step 1 no longer skips a refined card that has no

@@ -142,6 +142,7 @@ _CARD_KEYS = (
     "autonomy_approved_via",
 )
 #: Indices into a ``_CARD_COLS`` row.
+_PROJECT = 1
 _TITLE = 2
 _DESCRIPTION = 3
 _ACCEPTANCE = 4
@@ -260,6 +261,10 @@ def _now() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
+#: Columns only :func:`approve_card` writes; :func:`edit_card` refuses them.
+_APPROVAL_STAMPS = frozenset({"autonomy_approved_at", "autonomy_approved_via"})
+
+
 def _autonomy_fields(card_id: int, autonomy: str | None) -> dict[str, str | None]:
     """The columns an edit to *autonomy* writes: the level, approval cleared.
 
@@ -280,14 +285,17 @@ def _autonomy_fields(card_id: int, autonomy: str | None) -> dict[str, str | None
 
 
 def _content_changed(row: Sequence, fields: dict) -> bool:
-    """Whether *fields* change the title, description or acceptance of *row*.
+    """Whether *fields* change the project, title, description or acceptance of *row*.
 
-    Compares values, not keys: the TUI saves every field on each edit, so a
-    key being present doesn't mean its text changed.
+    These are what a design review and an approval of ``auto`` were given
+    for: the project counts because a card's Paths globs resolve in whichever
+    repository it names. Compares values, not keys: the TUI saves every field
+    on each edit, so a key being present doesn't mean its text changed.
     """
     return any(
         key in fields and fields[key] != row[index]
         for key, index in (
+            ("project", _PROJECT),
             ("title", _TITLE),
             ("description", _DESCRIPTION),
             ("acceptance_criteria", _ACCEPTANCE),
@@ -1604,14 +1612,15 @@ def approve_card(conn: sqlite3.Connection, card_id: int, *, via: str) -> None:
 
 
 def record_design_review(
-    conn: sqlite3.Connection, card_id: int, body: str, *, author: str = "me"
+    conn: sqlite3.Connection, card_id: int, body: str, *, author: str
 ) -> None:
     """Record that card *card_id* had a design review, with its report.
 
     The readiness gate accepts a design review only from one of these records,
     newer than the card's content. *body* is the review as delivered (the
     reviewer's report and the decision on each finding), kept so a later
-    reader can judge it.
+    reader can judge it. *author* has no default: a record is provenance, so
+    whoever writes it names who it is.
 
     Raises :class:`CardNotFound` if the id is unknown, :class:`RelationError`
     for an epic and :class:`ValueError` for a blank body.
@@ -1652,8 +1661,8 @@ def edit_card(
 
     Pass column names as keyword arguments (e.g. ``title=..``,
     ``acceptance_criteria=..``); ``autonomy=None`` clears the autonomy level,
-    and any autonomy change withdraws the card's approval.
-    A changed title, description or acceptance stamps ``content_updated_at``.
+    and any autonomy change withdraws the card's approval. A changed project,
+    title, description or acceptance stamps ``content_updated_at``.
     *parent_id* moves the card into that epic, or out of any with ``None``;
     leave it out to keep the current one. Every
     change is checked first and written in one transaction, so a refused
@@ -1665,7 +1674,7 @@ def edit_card(
     of :func:`set_parent`, or a ``project`` that would move a card to
     :data:`EPIC_PROJECT` or an epic off it, :class:`ApprovalRequired` for
     ``autonomy="auto"`` (see :func:`approve_card`), and :class:`ValueError`
-    for an unknown autonomy level; a no-op (no fields) is the caller's concern.
+    for an unknown autonomy level or an approval column; a no-op (no fields) is the caller's concern.
     """
     with _write_lock(conn):
         row = _require_row(conn, card_id)
@@ -1674,6 +1683,12 @@ def edit_card(
         approval: dict[str, str | None] = {}
         if "autonomy" in fields:
             approval = _autonomy_fields(card_id, fields["autonomy"])
+        stamps = _APPROVAL_STAMPS & fields.keys()
+        if stamps:
+            raise ValueError(
+                f"{', '.join(sorted(stamps))} can't be edited; "
+                f"approve_card sets the approval"
+            )
         if "project" in fields:
             if row[_KIND] == EPIC:
                 if fields["project"] != EPIC_PROJECT:

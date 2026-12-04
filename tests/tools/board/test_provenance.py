@@ -47,7 +47,7 @@ def _ns(**kwargs):
 
 def _stamp(conn, cid, *, content, review, approved) -> None:
     """Pin the content, review and approval times, so ordering tests can't tie."""
-    service.record_design_review(conn, cid, "report")
+    service.record_design_review(conn, cid, "report", author="claude")
     service.approve_card(conn, cid, via="cli")
     conn.execute(
         "UPDATE cards SET content_updated_at = ?, autonomy_approved_at = ? "
@@ -197,7 +197,7 @@ def test_edit_without_autonomy_keeps_the_approval(board_db):
 def test_record_and_list_reviews(board_db):
     cid = _card(board_db)
     service.record_design_review(board_db, cid, "first", author="claude")
-    service.record_design_review(board_db, cid, "second")
+    service.record_design_review(board_db, cid, "second", author="me")
     reviews = service.get_design_reviews(board_db, cid)
     assert [(r["author"], r["body"]) for r in reviews] == [
         ("claude", "first"),
@@ -208,25 +208,25 @@ def test_record_and_list_reviews(board_db):
 def test_record_refuses_a_blank_body(board_db):
     cid = _card(board_db)
     with pytest.raises(ValueError, match="needs a body"):
-        service.record_design_review(board_db, cid, "  \n")
+        service.record_design_review(board_db, cid, "  \n", author="claude")
 
 
 def test_record_refuses_an_epic(board_db):
     eid = service.add_card(board_db, project=None, title="e", kind="epic")
     with pytest.raises(service.RelationError):
-        service.record_design_review(board_db, eid, "report")
+        service.record_design_review(board_db, eid, "report", author="me")
 
 
 def test_record_is_not_a_content_change(board_db):
     cid = _card(board_db)
     before = service.get_card(board_db, cid)["content_updated_at"]
-    service.record_design_review(board_db, cid, "report")
+    service.record_design_review(board_db, cid, "report", author="claude")
     assert service.get_card(board_db, cid)["content_updated_at"] == before
 
 
 def test_reviews_go_with_a_removed_card(board_db):
     cid = _card(board_db)
-    service.record_design_review(board_db, cid, "report")
+    service.record_design_review(board_db, cid, "report", author="claude")
     service.remove_card(board_db, cid)
     count = board_db.execute("SELECT COUNT(*) FROM card_design_reviews").fetchone()
     assert count[0] == 0
@@ -259,17 +259,26 @@ def test_gate_orders_content_review_and_approval(
 
 def test_auto_unapproved(board_db):
     cid = _card(board_db)
-    service.record_design_review(board_db, cid, "report")
+    service.record_design_review(board_db, cid, "report", author="claude")
     # Only a pre-v9 board, or a direct write, holds auto without a stamp.
     board_db.execute("UPDATE cards SET autonomy = 'auto' WHERE id = ?", (cid,))
     assert _codes(board_db, cid) == ["auto_unapproved"]
 
 
-def test_reapproving_after_an_edit_restores_eligibility(board_db):
+def _ticking_clock(monkeypatch) -> None:
+    """Make every service stamp strictly later than the last and than T2."""
+    ticks = iter(range(1, 1000))
+    monkeypatch.setattr(
+        service, "_now", lambda: f"2030-01-01T00:{next(ticks):02d}:00+00:00"
+    )
+
+
+def test_reapproving_after_an_edit_restores_eligibility(board_db, monkeypatch):
     cid = _card(board_db)
     _stamp(board_db, cid, content=T0, review=T1, approved=T2)
+    _ticking_clock(monkeypatch)
     service.edit_card(board_db, cid, acceptance_criteria="b")
-    service.record_design_review(board_db, cid, "second look")
+    service.record_design_review(board_db, cid, "second look", author="claude")
     assert _codes(board_db, cid) == [
         "changed_after_approval",
         "approved_before_review",
@@ -278,11 +287,35 @@ def test_reapproving_after_an_edit_restores_eligibility(board_db):
     assert readiness.check_card(board_db, cid)["eligible"]
 
 
+def test_a_project_move_withdraws_review_and_approval(board_db, monkeypatch):
+    """Paths globs resolve in the card's repository, so a move is a new card."""
+    cid = _card(board_db)
+    _stamp(board_db, cid, content=T0, review=T1, approved=T2)
+    _ticking_clock(monkeypatch)
+    service.edit_card(board_db, cid, project="another-repo")
+    assert _codes(board_db, cid) == ["changed_after_review", "changed_after_approval"]
+
+
+def test_saving_the_same_project_is_not_a_move(board_db):
+    cid = _card(board_db)
+    _stamp(board_db, cid, content=T0, review=T1, approved=T2)
+    service.edit_card(board_db, cid, project=TEST_PROJECT)
+    assert readiness.check_card(board_db, cid)["eligible"]
+
+
+@pytest.mark.parametrize("column", ["autonomy_approved_at", "autonomy_approved_via"])
+def test_edit_refuses_the_approval_columns(board_db, column):
+    cid = _card(board_db)
+    with pytest.raises(ValueError, match="approve_card sets the approval"):
+        service.edit_card(board_db, cid, **{column: "2099-01-01T00:00:00+00:00"})
+    assert service.get_card(board_db, cid)[column] is None
+
+
 def test_latest_review_is_the_one_that_counts(board_db):
     cid = _card(board_db)
     _stamp(board_db, cid, content=T1, review=T0, approved=T2)
     assert "changed_after_review" in _codes(board_db, cid)
-    service.record_design_review(board_db, cid, "after the edit")
+    service.record_design_review(board_db, cid, "after the edit", author="claude")
     service.approve_card(board_db, cid, via="cli")
     assert readiness.check_card(board_db, cid)["eligible"]
 
@@ -363,6 +396,21 @@ def test_cmd_design_review_record_reads_a_file(mock_conn, tmp_path, monkeypatch)
     assert service.get_design_reviews(mock_conn, cid)[0]["body"] == (
         "## Findings\n\nnone"
     )
+
+
+def test_design_review_record_requires_an_author(mock_conn, monkeypatch, capsys):
+    from mait_code.tools.board import cli
+
+    cid = _card(mock_conn)
+    monkeypatch.setattr(
+        "sys.argv",
+        ["mc-tool-board", "design-review", "record", str(cid), "--body", "r"],
+    )
+    with pytest.raises(SystemExit) as exc:
+        cli.main()
+    assert exc.value.code == 2
+    assert "--author" in capsys.readouterr().err
+    assert service.get_design_reviews(mock_conn, cid) == []
 
 
 def test_cmd_design_review_record_refuses_blank(mock_conn):

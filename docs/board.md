@@ -242,7 +242,7 @@ and isn't blocked, waiting on a card or held by an archived blocker. Two more
 facts have to be on record, in this order:
 
 1. **A design review**, recorded with `mc-tool-board design-review record`
-   after its title, description and criteria last changed. The
+   after its project, title, description and criteria last changed. The
    [`/design-review`](reference/skills.md#design-review) skill writes one at
    the end of every review, whether it runs on its own or inside `/work`,
    with the reviewer's report as the body. A `design-review` step marked done
@@ -252,7 +252,8 @@ facts have to be on record, in this order:
    card screen, is the only way to set `auto`; `refine` and `edit` refuse
    it.
 
-An edit to the text from anywhere, the remote API included, withdraws both
+An edit to the text from anywhere, the remote API included, or a move to
+another project, withdraws both
 until the card is reviewed and approved again (`changed_after_review`,
 `changed_after_approval`). A review recorded after the approval withdraws
 the approval (`approved_before_review`), so approve last. A card set to
@@ -557,7 +558,7 @@ mc-tool-board comment ID ("<note>" | --body-file PATH) [--author me|claude] [--j
 
 # Flow
 mc-tool-board refine ID [--description ... | --description-file PATH] [--acceptance ... | --acceptance-file PATH] [--autonomy assisted|manual|none] [--json]   # → refined
-mc-tool-board design-review record ID (--body "<report>" | --body-file PATH) [--author me|claude] [--json]
+mc-tool-board design-review record ID (--body "<report>" | --body-file PATH) --author me|claude [--json]
 mc-tool-board approve ID [--json]                                         # set auto: your approval, always prompted in Claude Code
 mc-tool-board gate ID [--json]                                            # may it run unattended? exit 0 yes, 3 no
 mc-tool-board next [--project ... | --epic ID] [--claim] [--json]         # top ready card; --claim → in_progress
