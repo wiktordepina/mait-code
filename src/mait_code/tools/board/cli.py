@@ -37,7 +37,7 @@ from pathlib import Path
 from typing import Any, NoReturn
 
 from mait_code.logging import log_invocation, setup_logging
-from mait_code.tools.board import export, readiness, service
+from mait_code.tools.board import export, paths, readiness, service
 from mait_code.tools.board.columns import (
     ALL_STATUSES,
     APPROVAL_CLI,
@@ -704,6 +704,32 @@ def cmd_gate(args):
         sys.exit(GATE_INELIGIBLE)
 
 
+def cmd_paths_check(args):
+    """Check the current branch's changes against a card's Paths; exit 3 if not."""
+    with connection() as conn:
+        try:
+            result = paths.check_branch(conn, args.id, Path.cwd())
+        except service.CardNotFound:
+            _not_found(args.id)
+        except paths.PathsError as exc:
+            _fail(f"{exc}.")
+    if args.json:
+        print(json.dumps(result, indent=2))
+    elif result["ok"]:
+        print(
+            f"Card #{args.id}: all {len(result['files'])} changed files are "
+            f"inside its Paths."
+        )
+    else:
+        print(f"Card #{args.id}: changes outside its Paths:")
+        for name in result["forbidden"]:
+            print(f"  - {name} (forbidden)")
+        for name in result["outside"]:
+            print(f"  - {name} (not allowed)")
+    if not result["ok"]:
+        sys.exit(GATE_INELIGIBLE)
+
+
 def cmd_next(args):
     """Print the next ready card; with --claim, move it to in_progress."""
     if args.epic is not None and args.project:
@@ -1090,11 +1116,15 @@ def cmd_bind(args):
 
     with connection() as conn:
         try:
-            service.bind_session(conn, args.id, SessionRef(session_id, pid))
+            service.bind_session(
+                conn, args.id, SessionRef(session_id, pid), exclusive=args.exclusive
+            )
         except service.CardNotFound:
             _not_found(args.id)
         except service.CardClosed as exc:
             _fail(f"card #{args.id} is {label(exc.status)}; only open cards bind.")
+        except service.SessionConflict as exc:
+            _fail(f"{exc}; not bound.")
         except service.RelationError as exc:
             _fail(f"{exc}.")
         _print_card(
@@ -1418,6 +1448,17 @@ def main():
     p_gate.add_argument("--json", action="store_true", help="Emit JSON")
     p_gate.set_defaults(func=cmd_gate)
 
+    p_paths = sub.add_parser("paths", help="Check a branch against a card's Paths")
+    paths_sub = p_paths.add_subparsers(dest="paths_command", required=True)
+    p_paths_check = paths_sub.add_parser(
+        "check",
+        help="Check the branch's changed files are inside the card's Paths "
+        "(exit 0 inside, 3 not)",
+    )
+    p_paths_check.add_argument("id", type=int, help="Card ID")
+    p_paths_check.add_argument("--json", action="store_true", help="Emit JSON")
+    p_paths_check.set_defaults(func=cmd_paths_check)
+
     p_approve = sub.add_parser(
         "approve",
         help="Approve a card for auto (the only way to set it); always ask the user",
@@ -1683,6 +1724,11 @@ def main():
     )
     p_bind.add_argument(
         "--pid", type=int, help=f"Claude Code process id (default: ${PID_ENV})"
+    )
+    p_bind.add_argument(
+        "--exclusive",
+        action="store_true",
+        help="Refuse if another live session is bound to the card",
     )
     p_bind.add_argument("--json", action="store_true", help="Emit the card as JSON")
     p_bind.set_defaults(func=cmd_bind)

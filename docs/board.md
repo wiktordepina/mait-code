@@ -174,7 +174,11 @@ refining a card is bound to it as much as one building it.
   `bind` the In Review card again.
 - **Held cards aren't handed out.** `next` and `list --ready` pass over a card
   that another live session is bound to, so a parallel session can't claim a
-  card someone else is refining.
+  card someone else is refining. `bind N --exclusive` goes further: it refuses
+  outright when another live session holds the card, checking and binding in
+  one write-locked transaction, so two sessions can't both win. It is a check
+  at bind time, not a lock: a later plain `bind` or `move` from another
+  session still succeeds. `/work --auto` binds this way at launch.
 - **Bindings stay honest.** Each records the Claude Code process serving the
   session, and only counts while that process is alive, so a closed session
   drops out without any clean-up. A resumed session keeps its binding, and so
@@ -261,7 +265,9 @@ mc-tool-board decision resolve 12 --all-open accepted
 `/work N` is the playbook mait-code ships: it takes a card from refinement to
 a raised pull request in eight steps (`refine`, `design-review`, `implement`,
 `comment-audit`, `commit-review`, `address-findings`, `tests`, `raise-pr`),
-recording each one here. See the [skills reference](reference/skills.md#work).
+recording each one here. `/work N --auto` runs an eligible card through the
+same steps without asking, up to step 8's question. See the
+[skills reference](reference/skills.md#work).
 
 ## The readiness gate
 
@@ -340,7 +346,33 @@ tests doesn't lower it, nor do docs or non-gating CI changes. A section runs
 until the next bold-only paragraph, `#` heading or the end of the text, bullets
 start with `-` or `*`, and the rubric's separator may be a hyphen, en dash or
 em dash. A section written twice is malformed, as is a path glob that is
-absolute, climbs out with `..`, or isn't in backticks.
+absolute, climbs out with `..`, isn't in backticks, or ends in `/`.
+
+### Paths, checked
+
+`mc-tool-board paths check N` checks the branch checked out in the current
+directory against card N's `**Paths**`. It exits 0 when every changed file is
+in scope, 3 with each offending file listed when one isn't, and 1 on an error
+(no valid Paths section, a base that doesn't resolve). `/work --auto` runs it
+before every commit.
+
+- **Changed files** are those that differ between the merge-base with
+  `origin/HEAD` and the working tree, whether
+  committed, staged or not, plus untracked files that aren't gitignored.
+  A deleted file counts, and a rename counts as both its old and new path, so
+  moving a forbidden file is caught.
+- **Matching** follows Python's `PurePosixPath.full_match`: `*` stays within
+  one path segment, `**` spans any number of them (`**/*.py` matches a
+  top-level `a.py` too), and a glob without wildcards names one file. A name
+  containing `*`, `?`, `[` or `]` is read as a glob even so: write such a
+  character inside brackets (`x[[]1[]].py` for `x[1].py`). A directory's
+  contents are `dir/**`; `dir/` matches no file inside it, so the gate calls it
+  malformed.
+- **In scope** means matching at least one `Allowed:` glob and no
+  `Forbidden:` glob. Forbidden wins.
+- **It covers the branch, not the run.** The check sees the diff of the tree
+  it runs in, so it keeps a pull request in scope. A write outside that tree
+  (another checkout, `~/.claude`) is invisible to it.
 
 ## Epics and dependencies
 
@@ -604,6 +636,7 @@ mc-tool-board refine ID [--description ... | --description-file PATH] [--accepta
 mc-tool-board design-review record ID (--body "<report>" | --body-file PATH) --author me|claude [--json]
 mc-tool-board approve ID [--json]                                         # set auto: your approval, always prompted in Claude Code
 mc-tool-board gate ID [--json]                                            # may it run unattended? exit 0 yes, 3 no
+mc-tool-board paths check ID [--json]                                    # branch's changes inside ID's Paths? exit 0 yes, 3 no
 mc-tool-board next [--project ... | --epic ID] [--claim] [--json]         # top ready card; --claim → in_progress
 mc-tool-board review ID [--pr <url>] [--json]                             # → in_review; --pr adds a PR reference
 mc-tool-board complete ID [--summary "<what was done>" | --summary-file PATH] [--json]   # → done
@@ -625,7 +658,7 @@ mc-tool-board decision resolve ID D<n> accepted|overridden|amended [--note ...] 
 mc-tool-board decision resolve ID --all-open accepted [--run RUN] [--json]
 
 # Sessions (any open card; defaults come from $CLAUDE_CODE_SESSION_ID / $CLAUDE_PID)
-mc-tool-board bind ID [--session ID --pid PID] [--json]                  # bind a session (--session needs --pid)
+mc-tool-board bind ID [--session ID --pid PID] [--exclusive] [--json]    # bind a session (--session needs --pid; --exclusive refuses a card another live session holds)
 mc-tool-board unbind ID [--session ID] [--json]                           # drop a session's binding
 
 # Tags & blocking

@@ -284,6 +284,9 @@ def test_paths_parse_backticked_globs_and_ignore_label_case():
         pytest.param(["Allowed: `~/x`"], id="home"),
         pytest.param(["Allowed: `src/**`, `../other/**`"], id="parent-dir"),
         pytest.param(["Allowed: `src/**`", "Forbidden: `a/../../b`"], id="climbs-out"),
+        pytest.param(["Allowed: `src/`"], id="directory-slash"),
+        pytest.param(["Allowed: `src/**`", "Forbidden: `docs/`"], id="forbidden-slash"),
+        pytest.param(["Allowed: `src/ `"], id="slash-then-space"),
     ],
 )
 def test_paths_malformed(bullets):
@@ -476,11 +479,18 @@ def test_broad_glob_is_well_formed():
     [
         pytest.param("- Allowed: `a`\n- Allowed: `b`", id="duplicate-label"),
         pytest.param("- Allowed: everything", id="unquoted"),
+        pytest.param("- Allowed: `src/`", id="directory-slash"),
     ],
 )
 def test_paths_malformed_reason(board_db, body):
     text = _with_section("Paths", body)
     assert _gate_codes_for(board_db, text) == ["paths_malformed"]
+
+
+def test_paths_malformed_message_suggests_the_directory_glob(board_db):
+    cid = _ready_card(board_db, _with_section("Paths", "- Allowed: `src/`"))
+    (reason,) = readiness.check_card(board_db, cid)["reasons"]
+    assert "`dir/**`, not `dir/`" in reason["message"]
 
 
 def test_stop_rules_missing(board_db):

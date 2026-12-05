@@ -150,6 +150,8 @@ REQUIRED = {
         "work"
     ),
     "mc-tool-board decision list 3 --json": "work",
+    "mc-tool-board paths check 3": "work",
+    "mc-tool-board bind 3 --exclusive": "work",
 }
 
 

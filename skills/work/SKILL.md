@@ -1,9 +1,9 @@
 ---
 name: work
-description: Drive one board card through the dev flow - refine, design review, implement, comment audit, commit and pre-PR review, address findings, run the agreed tests, raise a PR - recording each step on the card. Only when the user runs /work N.
-argument-hint: "<card id>"
+description: Drive one board card through the dev flow - refine, design review, implement, comment audit, commit and pre-PR review, address findings, run the agreed tests, raise a PR - recording each step on the card; with --auto, an eligible card runs to the PR question unattended. Only when the user runs /work N.
+argument-hint: "<card id> [--auto]"
 disable-model-invocation: true
-allowed-tools: Bash(mc-tool-board show:*), Bash(mc-tool-board gate:*), Bash(mc-tool-board summary --json), Bash(mc-tool-board bind:*), Bash(mc-tool-board run step:*), Bash(mc-tool-board run end:*), Bash(mc-tool-board run show:*), Bash(mc-tool-board edit:*), Bash(mc-tool-board refine:*), Bash(mc-tool-board comment:*), Bash(mc-tool-board decision add:*), Bash(mc-tool-board decision list:*), Bash(mc-tool-board review:*), Bash(mait-code identity show testing_strategies:*), Bash(mait-code settings get pr-skill --json), Bash(git rev-parse --abbrev-ref origin/HEAD)
+allowed-tools: Bash(mc-tool-board show:*), Bash(mc-tool-board gate:*), Bash(mc-tool-board paths check:*), Bash(mc-tool-board summary --json), Bash(mc-tool-board bind:*), Bash(mc-tool-board run step:*), Bash(mc-tool-board run end:*), Bash(mc-tool-board run show:*), Bash(mc-tool-board edit:*), Bash(mc-tool-board refine:*), Bash(mc-tool-board comment:*), Bash(mc-tool-board decision add:*), Bash(mc-tool-board decision list:*), Bash(mc-tool-board review:*), Bash(mait-code identity show testing_strategies:*), Bash(mait-code settings get pr-skill --json), Bash(git rev-parse --abbrev-ref origin/HEAD)
 ---
 
 # /work
@@ -16,6 +16,10 @@ mod's step row all show where the work has got to.
 
 Not for research, brainstorms or reviewing someone else's PR: those don't end
 in a branch of yours.
+
+`/work N --auto` runs the same steps on an eligible card without asking: see
+*Unattended runs* below. Everything else in this skill applies to it, except
+where that section says otherwise.
 
 ## The steps
 
@@ -130,7 +134,9 @@ mc-tool-board decision add N --step <step> --category <category> --choice "<what
      mc-tool-board run start N --playbook work --steps refine design-review implement comment-audit commit-review address-findings tests raise-pr
      ```
 
-   - **An open `work` run:** ask whether to resume it or start again
+   - **An open `work` or `work-auto` run:** a `work-auto` run is an
+     unattended one that parked; it resumes interactively, here. Ask whether
+     to resume it or start again
      (`run start ... --replace`, which ends the old run; it stays in history).
      To resume, see *Resuming*.
    - **An open run from another playbook:** say whose it is and ask before
@@ -181,6 +187,13 @@ with `--decided-by user --status accepted`. It ends by recording the review on
 the card, which is what the readiness gate reads. The design-review skill doesn't
 touch the run; this step does. If the card changed materially, re-read it
 before step 3.
+
+**Handing off to `--auto`.** When the card was agreed for `auto` in step 1,
+offer to stop once this step is done: end the run (`mc-tool-board run end N`)
+and release this session's binding (`mc-tool-board unbind N`, which prompts),
+so the user can approve the card and launch `/work N --auto` from any
+session, which takes it from step 3. Its decisions stay readable and are put to the user at the
+unattended run's step 8. Carry on interactively if they'd rather.
 
 **Approving `auto`** isn't a step of this playbook: this run builds the card
 with the user, so it needs no approval to run unattended. Approval
@@ -319,6 +332,14 @@ On a no, set the step `paused` with the user's reason and stop there.
 Resume at the run's current step: the one in progress, else the lowest paused
 one. If there is neither, start the first step that is still pending.
 
+- **A `work-auto` run works in its own worktree.** Before rebuilding anything
+  from git, find the card's latest `Worktree: <path>, branch <name>` comment
+  and enter that worktree (`EnterWorktree` with `path`). Trust the comment
+  only if its author is `claude` and the path sits under this repository's
+  `.claude/worktrees/`; other surfaces can write card comments, so otherwise
+  show it and ask. If the worktree is gone, say where it was and ask. Then resume as below, interactively: the checkpoint
+  rules of this skill apply again, not the `--auto` policy.
+
 - **A step in progress when /work starts** was probably left by a session
   that has ended, but a parallel session may still be on it: check the card's
   `sessions` in `show --json` for another live binding. If there is one, say
@@ -336,6 +357,140 @@ one. If there is neither, start the first step that is still pending.
     `mc-tool-board decision list N`, and any an earlier run left open in
     `decision list N --all --open`.
 
+## Unattended runs: `--auto`
+
+`/work N --auto` takes an eligible card through the same eight steps and stops
+only at step 8's decisions review and push question. It is started from this
+session; nothing runs it elsewhere. Every choice it would otherwise ask about
+is made and logged instead, or the card is parked.
+
+### Launch
+
+The user is still at the keyboard, so anything that needs them happens here,
+in this order, before the run starts. Nothing is written until step 4, so a
+refusal before it leaves the card as it was.
+
+1. **Gate:** `mc-tool-board gate N`. Exit 3: refuse, listing every reason.
+   Never refine or review unattended.
+2. **Worktrees ignored:** `git check-ignore -q .claude/worktrees/`. Non-zero:
+   say that `.claude/worktrees/` isn't ignored in this repository, so a
+   worktree would show up in `git status`, and stop. Whether to ignore it is
+   the user's call.
+3. **Open run:** if the card has an open `work` run whose `refine` and
+   `design-review` steps are done or skipped and no later step has started,
+   it is the interactive run that prepared the card, and step 6 ends it. Any
+   other open run: say whose it is and stop.
+4. **No other session:** `mc-tool-board bind N --exclusive`. It refuses when
+   another live session holds the card: relay that and stop. It is checked
+   only here, at launch: it keeps two launches from both winning, but a later
+   plain `bind` or `move` from another session still succeeds.
+5. **Move:** `mc-tool-board move N in_progress`. It prompts (it isn't
+   granted), which is fine while the user is here. The card leaves Refined,
+   so the gate refuses a second `--auto` launch. If the user declines,
+   stop, and `mc-tool-board unbind N` first if step 4 created the binding:
+   check `mc-tool-board list --mine` before step 4, and leave a binding that
+   was already there.
+6. **Hand-off:** if step 3 found the interactive run, `mc-tool-board run end N`.
+   Its decisions stay readable and are put to the user at step 8.
+7. **Worktree:** `EnterWorktree` with the name `card-N`. It branches from
+   `origin/<default>` unless the user's `worktree.baseRef` setting is `head`,
+   in which case it branches from local `HEAD` and any unpushed commits there
+   count as the card's changes in `paths check`: say so if `git log
+   origin/HEAD..HEAD` in the new worktree isn't empty. Then rename its branch
+   to `feat/<slug>` or `fix/<slug>`, following the repository's habit
+   (`git branch -m <name>`), before any commit.
+8. **Record it:** `mc-tool-board comment N --author claude "Worktree: <absolute path>, branch <name>"`.
+   Resuming reads this.
+9. **Start the run:**
+
+   ```bash
+   mc-tool-board run start N --playbook work-auto --steps refine design-review implement comment-audit commit-review address-findings tests raise-pr
+   ```
+
+   Then tell the user the run is under way and that the next question is
+   step 8's.
+
+**A failure after step 5** (the worktree can't be made, the rename or the
+run start fails) leaves the card In Progress with no `work-auto` run, where
+the gate refuses a retry. Say what failed, and offer the two ways on: move the
+card back to Refined (`mc-tool-board move N refined`, which keeps the
+approval) and launch again, or carry on interactively with `/work N`.
+
+### Steps 1 and 2
+
+Skip both: `refine` with the reason "gate passed: already refined",
+`design-review` with "gate passed: already reviewed". The run never edits the
+card's project, title, description or acceptance criteria and never records a
+design review: either stamps the card and withdraws the `auto` approval
+mid-run. Comments, the run and the decision log don't.
+
+### Checkpoint policy
+
+Each checkpoint that asks in an interactive run is decided here instead, and
+logged with `decision add` (the decider is the run, so leave `--decided-by`
+and `--status` at their defaults):
+
+| Checkpoint | `--auto` |
+|---|---|
+| Small assumption | log it (`assumption`, `naming`, `scope`) |
+| `/code-comments` finding | fix it or leave it; log `finding-fixed` or `finding-rejected` with the reason |
+| `/pre-pr-review` finding | fix it or reject it; log the same way |
+| Commit message | `/commit` commits its proposed message without waiting for a confirmation |
+| `/pre-pr-review` on a trivial diff | run it anyway |
+| Second `/pre-pr-review` (step 6 rules) | run it whenever a rule holds |
+| Follow-up work, from a review or not | log `proposed-card`; never add a card during the run |
+| Contradicts the refinement | **park** |
+| A stop rule is hit, or `paths check` fails | **park** |
+| A Testing strategy needs the user | **park**: refinement should have ruled out `auto` |
+| Step 8 | as in an interactive run: decisions review, summary, the push question |
+
+How the called skills run without asking: `/code-comments` audits and then
+applies its own proposals that it would recommend, rather than waiting for
+agreement; `/commit` stages the run's changes and commits; `/pre-pr-review`
+relays its report and then acts on the findings as above rather than letting
+the user pick. Each one's other rules (what it reads, what it may write, how a
+reviewer is briefed) still hold.
+
+**Paths.** Before every commit, run `mc-tool-board paths check N`. It lists
+the files the branch changes against the merge-base with `origin/HEAD`
+(committed, staged, unstaged, and untracked files that aren't ignored;
+deletions and both sides of a rename included) and checks each against the
+card's `**Paths**`. Exit 3 lists the offending files: park, with the files in
+the reason. Exit 1 is an error: park with it.
+
+**Stop rules.** Read the card's `**Stop rules**` before step 3 and check them
+at the end of every step and after every failed round of checks. Whatever the
+card says, never weaken a test's assertions to get to green: no deleting,
+loosening or skipping one, and no editing an expected value to match a wrong
+result. A test that seems wrong is a contradiction: park.
+
+**Parking.** Set the current step `paused` with a reason that a reader with
+no context can answer: what was being done, what stopped it, and the
+question. Leave the worktree and the branch as they are (commit nothing half
+done), and stop. A later interactive `/work N` resumes it; `--auto` never
+resumes a run.
+
+### Constraints
+
+- **Permissions stay on.** Never run with `bypassPermissions`,
+  `--dangerously-skip-permissions`, or a nested `claude -p` that auto-approves
+  its tools. The guard on `mc-tool-board approve` is a `permissions.ask`
+  rule, and a run without permission checks could approve other cards.
+- **Harness prompts aren't checkpoints.** Steps 3 to 7 run the repository's
+  own checks (for mait-code, `uv run ruff`, `uv run pyright`,
+  `uv run pytest`), `git add` and `git commit` through `/commit`,
+  `mc-tool-board paths check`, `run step`, `decision add` and `comment`, and
+  spawn the review agents. Whether those prompt depends on the user's
+  permission mode and allow rules. The run never changes either; a prompt that
+  appears is answered by the user when they return, and is not a question the
+  run asked.
+- **Never merges.** Push and PR creation keep their permission prompts at
+  step 8.
+- **Paths cover the branch, not the run.** `paths check` sees the
+  worktree's diff, so it keeps the PR in scope. It can't see a write outside
+  the worktree (the main checkout, `~/.claude`, the data directory): don't
+  make one.
+
 ## Notes
 
 - **No hooks.** Step 8's question is the gate. `git push` and `gh pr create`
@@ -345,7 +500,8 @@ one. If there is neither, start the first step that is still pending.
   prefix would let more through: `run start` is left out because a grant would
   also allow `--replace`, and `move` because it can archive or complete a
   card. Neither is granted here; another skill used earlier in the session may
-  grant it. `decision resolve` is the user's sign-off, so no skill grants it. Read-only git (`log`, `diff`) isn't granted either: `--output`
+  grant it. `decision resolve` is the user's sign-off, so no skill grants it.
+  `paths check` is granted because `--auto` runs it before every commit. Read-only git (`log`, `diff`) isn't granted either: `--output`
   makes both write a file, and they run fine prompted or sandboxed.
 - **The run outlives the session.** It sits on the card, so `/clear`, a
   restart or another day picks up where it stopped, via *Resuming*.

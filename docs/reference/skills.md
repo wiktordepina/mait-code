@@ -16,7 +16,7 @@ Skills are slash commands available in Claude Code sessions when mait-code is in
 | Pre-PR Review | `/pre-pr-review` | Independent review of the current branch, by a reviewer that has not seen the conversation | **Implemented** |
 | Outward Comms | `/outward-comms [text]` | House style for text written on your behalf for others; rewrites given text or shapes a draft | **Implemented** |
 | Code Comments | `/code-comments [path]` | Conventions for comments and docstrings; audits the branch's comments, or sweeps a path | **Implemented** |
-| Work | `/work <card>` | Drive a card through the dev flow, refinement to pull request, recording each step on the card (manual only) | **Implemented** |
+| Work | `/work <card> [--auto]` | Drive a card through the dev flow, refinement to pull request, recording each step on the card; `--auto` runs an eligible card unattended up to the PR question (manual only) | **Implemented** |
 | Design Review | `/design-review <card>` | Independent review of a refined board card before it's built, by a reviewer that has not seen the refinement | **Implemented** |
 
 ## Implemented Skills
@@ -314,6 +314,7 @@ own.
 **Usage:**
 ```
 /work 42                         # Take card #42 through the flow, or resume it
+/work 42 --auto                  # Run eligible card #42 unattended, up to the PR question
 ```
 
 **The steps**, written to the card as a [playbook run](../board.md#playbook-runs)
@@ -359,6 +360,38 @@ so the board, the TUI and the companion mod's step row show where it is:
   by a session that ended is offered a restart, and an open run from another
   playbook is never touched without asking. What the last pre-PR review covered
   is recorded as a card comment after each review, so it survives too.
+
+**Unattended runs (`--auto`).** For a card that passes the
+[readiness gate](../board.md#the-readiness-gate). Everything that needs you
+happens at launch: the gate, a check that `.claude/worktrees/` is gitignored,
+`bind --exclusive` against a parallel session, ending the interactive run that
+prepared the card, and the move to In Progress. It then enters a fresh
+worktree, renames its branch to `feat/...` or `fix/...`, records
+`Worktree: <path>, branch <name>` on the card, and starts a `work-auto` run.
+
+- **Steps 1 and 2 are skipped**: the gate has shown the card is refined and
+  reviewed, and the run never edits the card's text or records a review,
+  either of which would withdraw the approval.
+- **Decisions, not questions.** Assumptions and review findings are decided
+  and logged; `/commit` commits without confirming; follow-ups are logged as
+  proposed cards and never added mid-run.
+- **Parking.** A contradiction with the card, a stop rule, a failed
+  [`paths check`](../board.md#paths-checked) or a test only you can run
+  pauses the step with a question and stops. `/work N` resumes it
+  interactively, inside the recorded worktree, trusting the record only when
+  Claude wrote it and it points under `.claude/worktrees/`.
+- **A failed launch** after the move to In Progress (no worktree, no run)
+  is reported with the way back: move the card to Refined and launch again,
+  or carry on with `/work N`.
+- **Never weakens a test** to get to green, whatever the card says.
+- **Step 8 is unchanged**: the decisions review and the push question.
+- **Permissions stay on.** It never uses a bypass mode or an auto-approving
+  nested `claude -p`, since `approve`'s guard is a `permissions.ask` rule.
+  Whether its checks and commits prompt depends on your permission mode; a
+  prompt that appears waits for you.
+- **Handing off.** An interactive `/work` on a card agreed for `auto` offers
+  to end its run after the design review, so you can approve and launch
+  `--auto`.
 
 **No hooks.** `git push` and `gh pr create` are outside its grant, so the
 permission prompt backs up step 8's question. `mc-tool-board move` and

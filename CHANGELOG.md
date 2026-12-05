@@ -10,7 +10,44 @@ don't change the public surface. Everything is still in flux.
 
 ## [Unreleased]
 
+## [0.95.0] — 2026-12-05
+
+### Added
+
+- **`/work N --auto` runs an eligible card unattended.** Everything that
+  needs you happens at launch: the readiness gate, a check that
+  `.claude/worktrees/` is gitignored, an exclusive bind, ending the
+  interactive run that prepared the card, the move to In Progress, and a
+  fresh worktree on a `feat/` or `fix/` branch, recorded on the card. Steps 1
+  and 2 are skipped, and the run never edits the card's text or records a
+  review, either of which would withdraw the approval. From there it decides
+  and logs instead of asking, and stops only at step 8's decisions review
+  and push question. A contradiction, a stop rule, a failed path check or a
+  test only you can run parks the card; `/work N` resumes it inside its
+  worktree. It never uses a bypass permission mode, never merges and never
+  weakens a test. An interactive `/work` on a card agreed for `auto` offers
+  to hand off after the design review.
+- **`mc-tool-board paths check N`** checks the branch's changed files
+  against the card's Paths: committed, staged, unstaged and untracked (but
+  not ignored) files since the merge-base with `origin/HEAD`, deletions and
+  both sides of a rename included. Exit 0 in scope, 3 with the offending
+  files, 1 on an error. Matching follows `PurePosixPath.full_match`.
+- **`mc-tool-board bind N --exclusive`** refuses a card another live session
+  holds, checked and bound in one write-locked transaction.
+- **A decision log for playbook runs.** `mc-tool-board decision add`, `list`
+  and `resolve` record the choices a run makes in place of asking, numbered
+  D1, D2... per run, readable after the run ends and included in `show` and
+  the card export. `/work` logs its assumptions, scope and naming calls and
+  follow-up work, records your live verdicts on review findings as already
+  accepted, and puts every open decision to you in step 8 before the push
+  question. No skill grants `decision resolve`, so its prompt is your
+  sign-off.
+
 ### Changed
+
+- **The gate rejects a Paths glob ending in `/`** (`paths_malformed`): it
+  matches no file inside the directory, whose contents are `dir/**`. A card
+  approved with such a glob fails the gate until it is rewritten.
 
 - **The design reviewer judges the readiness sections.** When a card carries
   Rubric, Paths or Stop rules, `/design-review`'s reviewer checks them against
@@ -3099,7 +3136,8 @@ Initial project scaffold establishing the core structure and tooling.
 Repository initialised with README.
 
 
-[Unreleased]: https://github.com/wiktordepina/mait-code/compare/v0.94.0...HEAD
+[Unreleased]: https://github.com/wiktordepina/mait-code/compare/v0.95.0...HEAD
+[0.95.0]: https://github.com/wiktordepina/mait-code/releases/tag/v0.95.0
 [0.94.0]: https://github.com/wiktordepina/mait-code/releases/tag/v0.94.0
 [0.93.0]: https://github.com/wiktordepina/mait-code/releases/tag/v0.93.0
 [0.92.3]: https://github.com/wiktordepina/mait-code/releases/tag/v0.92.3
