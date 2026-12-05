@@ -357,7 +357,7 @@ in scope, 3 with each offending file listed when one isn't, and 1 on an error
 before every commit.
 
 - **Changed files** are those that differ between the merge-base with
-  `origin/HEAD` (`--base REF` for another) and the working tree, whether
+  `origin/HEAD` and the working tree, whether
   committed, staged or not, plus untracked files that aren't gitignored.
   A deleted file counts, and a rename counts as both its old and new path, so
   moving a forbidden file is caught.
@@ -366,7 +366,7 @@ before every commit.
   top-level `a.py` too), and a glob without wildcards names one file. A name
   containing `*`, `?`, `[` or `]` is read as a glob even so: write such a
   character inside brackets (`x[[]1[]].py` for `x[1].py`). A directory's
-  contents are `dir/**`; `dir/` would match nothing, so the gate calls it
+  contents are `dir/**`; `dir/` matches no file inside it, so the gate calls it
   malformed.
 - **In scope** means matching at least one `Allowed:` glob and no
   `Forbidden:` glob. Forbidden wins.
@@ -636,7 +636,7 @@ mc-tool-board refine ID [--description ... | --description-file PATH] [--accepta
 mc-tool-board design-review record ID (--body "<report>" | --body-file PATH) --author me|claude [--json]
 mc-tool-board approve ID [--json]                                         # set auto: your approval, always prompted in Claude Code
 mc-tool-board gate ID [--json]                                            # may it run unattended? exit 0 yes, 3 no
-mc-tool-board paths check ID [--base REF] [--json]                       # branch's changes inside ID's Paths? exit 0 yes, 3 no
+mc-tool-board paths check ID [--json]                                    # branch's changes inside ID's Paths? exit 0 yes, 3 no
 mc-tool-board next [--project ... | --epic ID] [--claim] [--json]         # top ready card; --claim → in_progress
 mc-tool-board review ID [--pr <url>] [--json]                             # → in_review; --pr adds a PR reference
 mc-tool-board complete ID [--summary "<what was done>" | --summary-file PATH] [--json]   # → done

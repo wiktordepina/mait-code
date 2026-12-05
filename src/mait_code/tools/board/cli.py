@@ -708,7 +708,7 @@ def cmd_paths_check(args):
     """Check the current branch's changes against a card's Paths; exit 3 if not."""
     with connection() as conn:
         try:
-            result = paths.check_branch(conn, args.id, Path.cwd(), args.base)
+            result = paths.check_branch(conn, args.id, Path.cwd())
         except service.CardNotFound:
             _not_found(args.id)
         except paths.PathsError as exc:
@@ -1456,11 +1456,6 @@ def main():
         "(exit 0 inside, 3 not)",
     )
     p_paths_check.add_argument("id", type=int, help="Card ID")
-    p_paths_check.add_argument(
-        "--base",
-        default=paths.DEFAULT_BASE,
-        help=f"Ref to measure changes from (default: {paths.DEFAULT_BASE})",
-    )
     p_paths_check.add_argument("--json", action="store_true", help="Emit JSON")
     p_paths_check.set_defaults(func=cmd_paths_check)
 

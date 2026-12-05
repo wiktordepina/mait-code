@@ -190,8 +190,9 @@ before step 3.
 
 **Handing off to `--auto`.** When the card was agreed for `auto` in step 1,
 offer to stop once this step is done: end the run (`mc-tool-board run end N`)
-so the user can approve the card and launch `/work N --auto`, which takes it
-from step 3. Its decisions stay readable and are put to the user at the
+and release this session's binding (`mc-tool-board unbind N`, which prompts),
+so the user can approve the card and launch `/work N --auto` from any
+session, which takes it from step 3. Its decisions stay readable and are put to the user at the
 unattended run's step 8. Carry on interactively if they'd rather.
 
 **Approving `auto`** isn't a step of this playbook: this run builds the card
@@ -386,7 +387,9 @@ refusal before it leaves the card as it was.
 5. **Move:** `mc-tool-board move N in_progress`. It prompts (it isn't
    granted), which is fine while the user is here. The card leaves Refined,
    so the gate refuses a second `--auto` launch. If the user declines,
-   `mc-tool-board unbind N` and stop.
+   stop, and `mc-tool-board unbind N` first if step 4 created the binding:
+   check `mc-tool-board list --mine` before step 4, and leave a binding that
+   was already there.
 6. **Hand-off:** if step 3 found the interactive run, `mc-tool-board run end N`.
    Its decisions stay readable and are put to the user at step 8.
 7. **Worktree:** `EnterWorktree` with the name `card-N`. It branches from

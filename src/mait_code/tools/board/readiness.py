@@ -163,7 +163,7 @@ def parse_paths(bullets: list[str]) -> dict[str, list[str]] | None:
     a label appears twice, a line holds text outside its backticked globs
     (an unquoted glob would otherwise be dropped), a glob isn't
     repo-relative (absolute, or with a ``..`` part), or a glob ends in ``/``
-    (it matches no file; a directory's contents are ``dir/**``). Globs are the
+    (it matches no file inside the directory, whose contents are ``dir/**``). Globs are the
     backticked spans of each line. Format only: a glob as broad as ``**``
     passes, since its breadth is a refinement choice.
     """
@@ -178,7 +178,9 @@ def parse_paths(bullets: list[str]) -> dict[str, list[str]] | None:
         globs = _GLOB.findall(match["value"])
         if _GLOB.sub("", match["value"]).replace(",", "").strip():
             return None
-        if not all(_repo_relative(glob) and not glob.endswith("/") for glob in globs):
+        if not all(
+            _repo_relative(glob) and not glob.strip().endswith("/") for glob in globs
+        ):
             return None
         paths[key] = globs
     return {

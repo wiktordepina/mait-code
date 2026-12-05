@@ -292,24 +292,25 @@ def test_cli_json(monkeypatch, capsys, repo):
     assert result["outside"] == ["docs/x.md"]
 
 
-def test_cli_base_option(monkeypatch, capsys, repo):
+def test_cli_takes_no_base(monkeypatch, capsys, repo):
+    """A caller can't move the base: an earlier one would hide its own commits."""
     cid = _cli_card()
-    (repo / "src/widget/a.py").write_text("changed\n")
-    _main(monkeypatch, repo, "paths", "check", str(cid), "--base", "origin/main")
-    assert "inside its Paths" in capsys.readouterr().out
-
-
-@pytest.mark.parametrize(
-    ("argv", "message"),
-    [
-        pytest.param(["999"], "not found", id="unknown-card"),
-        pytest.param(["--base", "origin/nope"], "merge-base failed", id="bad-base"),
-    ],
-)
-def test_cli_errors_exit_one(monkeypatch, capsys, repo, argv, message):
-    cid = _cli_card()
-    args = argv if argv[0] == "999" else [str(cid), *argv]
     with pytest.raises(SystemExit) as exc:
-        _main(monkeypatch, repo, "paths", "check", *args)
+        _main(monkeypatch, repo, "paths", "check", str(cid), "--base", "HEAD")
+    assert exc.value.code == 2
+
+
+def test_cli_unknown_card_exits_one(monkeypatch, capsys, repo):
+    with pytest.raises(SystemExit) as exc:
+        _main(monkeypatch, repo, "paths", "check", "999")
     assert exc.value.code == 1
-    assert message in capsys.readouterr().err
+    assert "not found" in capsys.readouterr().err
+
+
+def test_cli_without_origin_head_exits_one(monkeypatch, capsys, repo):
+    cid = _cli_card()
+    _git(repo, "remote", "set-head", "origin", "--delete")
+    with pytest.raises(SystemExit) as exc:
+        _main(monkeypatch, repo, "paths", "check", str(cid))
+    assert exc.value.code == 1
+    assert "merge-base failed" in capsys.readouterr().err

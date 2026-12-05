@@ -286,6 +286,7 @@ def test_paths_parse_backticked_globs_and_ignore_label_case():
         pytest.param(["Allowed: `src/**`", "Forbidden: `a/../../b`"], id="climbs-out"),
         pytest.param(["Allowed: `src/`"], id="directory-slash"),
         pytest.param(["Allowed: `src/**`", "Forbidden: `docs/`"], id="forbidden-slash"),
+        pytest.param(["Allowed: `src/ `"], id="slash-then-space"),
     ],
 )
 def test_paths_malformed(bullets):
