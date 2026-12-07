@@ -102,6 +102,38 @@ def test_review_card_unknown_id_raises(board_db):
         service.review_card(board_db, 999)
 
 
+def _open_decision(conn: sqlite3.Connection, cid: int) -> int:
+    service.start_run(conn, cid, "work", ["implement"])
+    return service.add_decision(
+        conn, cid, step="implement", category="naming", choice="call it x"
+    )
+
+
+def test_review_card_refuses_while_a_decision_is_open(board_db):
+    cid = _card(board_db, "x", IN_PROGRESS)
+    _open_decision(board_db, cid)
+    with pytest.raises(service.DecisionRefused, match="D1"):
+        service.review_card(board_db, cid, pr="https://example.com/pr/1")
+    assert service.get_card(board_db, cid)["status"] == IN_PROGRESS
+    assert service.list_references(board_db, cid) == []
+
+
+def test_review_card_refuses_an_earlier_runs_open_decision(board_db):
+    cid = _card(board_db, "x", IN_PROGRESS)
+    _open_decision(board_db, cid)
+    service.start_run(board_db, cid, "work", ["implement"], replace=True)
+    with pytest.raises(service.DecisionRefused):
+        service.review_card(board_db, cid)
+
+
+def test_review_card_proceeds_once_decisions_are_settled(board_db):
+    cid = _card(board_db, "x", IN_PROGRESS)
+    _open_decision(board_db, cid)
+    service.accept_open_decisions(board_db, cid)
+    service.review_card(board_db, cid)
+    assert service.get_card(board_db, cid)["status"] == IN_REVIEW
+
+
 def test_summary_counts_include_in_review(board_db):
     _card(board_db, "x", IN_REVIEW)
     counts = service.summary_counts(board_db, project=TEST_PROJECT)
@@ -133,6 +165,16 @@ def test_review_verb_unknown_id_exits(mock_conn, capsys, monkeypatch):
         _main(monkeypatch, "review", "999")
     assert exc.value.code == 1
     assert "not found" in capsys.readouterr().err
+
+
+def test_review_verb_refuses_open_decisions(mock_conn, capsys, monkeypatch):
+    cid = _card(mock_conn, "x", IN_PROGRESS)
+    _open_decision(mock_conn, cid)
+    with pytest.raises(SystemExit) as exc:
+        _main(monkeypatch, "review", str(cid))
+    assert exc.value.code == 1
+    assert "open decisions" in capsys.readouterr().err
+    assert service.get_card(mock_conn, cid)["status"] == IN_PROGRESS
 
 
 def test_move_accepts_in_review(mock_conn, monkeypatch):

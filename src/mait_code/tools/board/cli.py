@@ -790,6 +790,8 @@ def cmd_review(args):
             service.review_card(conn, args.id, pr=pr or None)
         except service.CardNotFound:
             _not_found(args.id)
+        except service.DecisionRefused as exc:
+            _fail(f"{exc}.")
         _print_card(conn, args, args.id, f"Card #{args.id} → {label(IN_REVIEW)}.")
 
 

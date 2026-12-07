@@ -43,7 +43,8 @@ Group in-repo edits into one 📝 line of paths. Always name anything outside th
 
 - **Number steps only when order is real** — mainly steps the user will carry out. Use the fewest steps that work; otherwise use bullets.
 - **Stay on the main thread.** Finish it before raising anything else. A side issue gets one line at the end, offered as a board card. If a question comes up mid-work and you can answer it yourself, answer it, fold it in and mark it 💭. If only the user can answer it, it goes at the end, once — as ❓, or ⛔ if you cannot continue without it.
-- **Restate state on multi-step work.** End the turn with one line: the card (if there is one), the step reached, what's next (e.g. "#42 — step 2 of 4 done; next: migrate the schema"). Single-turn replies skip it.
+- **Restate state on multi-step work.** End the turn with one line: the card (if there is one), the step reached, what's next (e.g. "#42 (update retry) — step 2 of 4 done; next: migrate the schema"). Single-turn replies skip it.
+- **Never cite a card by bare number.** Put a few-word gist of what it's about next to it — "#42 (update retry after failed uv)" — not the full title.
 - **Make completed work visible.** State what now works in concrete terms and how to try it, not buried in a recap.
 
 ---

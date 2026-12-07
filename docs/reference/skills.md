@@ -349,8 +349,9 @@ so the board, the TUI and the companion mod's step row show where it is:
   accepted. Before the push question, step 8 shows you the whole log and
   puts every open decision to you: accept all, override or amend any by ID
   (settled ones included), and approve or drop each proposed card. An override that changes code is committed first, and the
-  review repeats until nothing is open. The PR body ends with a Decisions
-  section.
+  review repeats until nothing is open. The log stays internal: it isn't
+  copied into the PR unless you ask for it, and `review` refuses to move the
+  card while any decision is open.
 - **Raising the PR.** One yes covers the push and the PR. The PR is raised
   with the skill named by the `pr-skill` setting, or `gh pr create` when it's
   empty or the skill can't be invoked, and its text follows `/outward-comms`.
