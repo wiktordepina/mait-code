@@ -303,11 +303,10 @@ deploy they own) pauses the step with what they need to do as the reason.
       command fails (no settings file, an older mait-code), use
       `gh pr create`, and say which you used.
    2. Draft the PR title and body with `/outward-comms`, unless the PR skill
-      writes its own. The body ends with a compact **Decisions** section: one
-      line per decision with its final state, overrides and amendments
-      marked. Leave it out when the run made no decisions. A PR skill that
-      writes its own body gets the section as text to include, and the
-      summary says that including it was up to that skill.
+      writes its own. The decision log is internal to the session: keep it,
+      and the D-numbers, out of the PR title, body and commits unless the
+      user explicitly asks for them there. A PR skill that writes its own
+      body isn't handed the log.
    3. Push the branch (`git push -u origin <branch>`), unless the PR skill
       pushes itself. It isn't granted, so it goes through the permission
       prompt.

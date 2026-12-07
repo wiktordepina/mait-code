@@ -1841,8 +1841,24 @@ def review_card(
     The card is parked between ``in_progress`` and ``done`` until its pull
     request merges, and its session bindings are released. Re-reviewing with
     a PR the card already carries (e.g. after a re-push) doesn't duplicate the
-    reference. Raises :class:`CardNotFound` if the id is unknown.
+    reference.
+
+    Raises :class:`CardNotFound` if the id is unknown and
+    :class:`DecisionRefused` while any of the card's runs has an open
+    decision: they are settled before the PR goes up, never after.
     """
+    _require_row(conn, card_id)
+    open_rows = conn.execute(
+        "SELECT d.run_id, d.seq FROM card_decisions d "
+        "WHERE d.card_id = ? AND d.status = ? ORDER BY d.run_id, d.seq",
+        (card_id, DECISION_OPEN),
+    ).fetchall()
+    if open_rows:
+        ids = ", ".join(f"D{seq} (run {run_id})" for run_id, seq in open_rows)
+        raise DecisionRefused(
+            f"card #{card_id} has open decisions: {ids}; resolve them "
+            f"before moving it to review"
+        )
     move_card(conn, card_id, IN_REVIEW)
     if pr and {"label": "PR", "value": pr} not in list_references(conn, card_id):
         add_reference(conn, card_id, "PR", pr)

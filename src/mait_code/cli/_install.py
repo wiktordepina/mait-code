@@ -80,6 +80,8 @@ _SUPERSEDED_TEMPLATES: dict[str, frozenset[str]] = {
             # Side-effect markers with the earlier state-change glyphs.
             "e79ed2302a987317de0b9c98e4b2efe09452169935b5c5967d374049f3892885",
             "654e3f1e478d3194a341f0aeff3c32dcd526bc0f287932885541538b0413f566",
+            # Before card references carried a gist.
+            "a3c3c71fc7d74cd485aa3c5b4107f13eaff9d0f3a7d26456871e744083924b08",
         }
     ),
 }

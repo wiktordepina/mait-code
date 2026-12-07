@@ -230,7 +230,9 @@ mc-tool-board run end 12
 A run also keeps a **decision log**: every choice the playbook made in place
 of asking you, each numbered `D1`..`Dn` within the run, with what it chose,
 the alternatives, the reasoning and what it depends on. You review the open
-ones before the pull request is raised.
+ones before the pull request is raised, and `review` refuses to move a card
+while any of its runs still has an open decision. The log is internal to the
+board: `/work` doesn't copy it into the pull request unless you ask.
 
 ```bash
 mc-tool-board decision add 12 --step implement --category naming --choice "call it decision_lines" \
