@@ -62,7 +62,6 @@ from mait_code.cli._update import (
     installed_binary as _installed_binary,
     refresh as _refresh_impl,
 )
-from mait_code.logging import log_invocation
 from mait_code.cli._paths import (
     claude_dir,
     data_dir,
@@ -1308,14 +1307,17 @@ def _logs_render() -> None:
     typer.echo("")
 
 
-@log_invocation(name="mait-code")
 def main() -> None:
     """Console-script entry point declared in ``pyproject.toml``."""
+    # Imported here: mait_code.logging imports mait_code.cli._paths, which
+    # loads this package, so a module-level import is circular.
+    from mait_code.logging import log_invocation
+
     # log_invocation's setup_logging() injects the settings [env] table too,
     # but only once the wrapper runs; doing it here as well keeps it explicit
     # that doctor --fix needs e.g. AWS_PROFILE for Bedrock embedding.
     _apply_env()
-    app()
+    log_invocation(name="mait-code")(app)()
 
 
 if __name__ == "__main__":
