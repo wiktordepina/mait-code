@@ -90,7 +90,7 @@ mait-code settings list     # read-only view of the active config (use --json)
 mait-code settings get log-level         # one resolved value and its source (--json)
 mait-code settings set log-level DEBUG   # validate, persist, enforce one knob
 mait-code settings unset env.FOO         # drop a custom [env] variable
-mait-code update            # fetch, advance, reinstall if HEAD moved
+mait-code update            # fetch, advance, reinstall if not yet installed
 mait-code uninstall         # remove symlinks, settings file and the uv tool;
                             # preserves data by default
 mait-code uninstall --purge-data   # also delete the data directory

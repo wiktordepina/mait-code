@@ -46,6 +46,13 @@ class InstallRecord:
             Frozen at install time and preserved across every ``update``.
         updated_at: ISO 8601 UTC timestamp of the most recent
             install / update. Refreshed on every ``update``.
+        installed_sha: The source commit the installed package was built
+            from, or ``None`` when unknown (a record older than v3, or a
+            source that isn't a git checkout). ``update`` reinstalls whenever
+            it differs from the source ``HEAD``, so a failed install is
+            retried rather than forgotten. Optional and ignored by older
+            readers, so adding it needed no schema bump: a bump would lock
+            a downgraded binary out of its own record.
         schema_version: Format version of this record. See
             :data:`SCHEMA_VERSION`.
     """
@@ -53,6 +60,7 @@ class InstallRecord:
     source_dir: str
     first_installed_at: str
     updated_at: str
+    installed_sha: str | None = None
     schema_version: int = SCHEMA_VERSION
 
     @classmethod
@@ -61,6 +69,7 @@ class InstallRecord:
         *,
         source_dir: Path | str,
         first_installed_at: str | None = None,
+        installed_sha: str | None = None,
     ) -> InstallRecord:
         """Construct a record stamped with the current UTC time.
 
@@ -70,12 +79,14 @@ class InstallRecord:
                 timestamp (passed by ``update`` to keep the original
                 date across reinstalls). When ``None`` (a fresh
                 install), it defaults to now, matching ``updated_at``.
+            installed_sha: The commit the installed package was built from.
         """
         now = datetime.now(UTC).isoformat(timespec="seconds")
         return cls(
             source_dir=str(Path(source_dir).resolve()),
             first_installed_at=first_installed_at or now,
             updated_at=now,
+            installed_sha=installed_sha,
         )
 
 
@@ -153,6 +164,8 @@ def read_record(*, path: Path | None = None) -> InstallRecord:
         source_dir=raw["source_dir"],
         first_installed_at=raw["first_installed_at"],
         updated_at=raw["updated_at"],
+        # Absent from older records: unknown, so the next update reinstalls.
+        installed_sha=raw.get("installed_sha"),
         schema_version=schema_version,
     )
 

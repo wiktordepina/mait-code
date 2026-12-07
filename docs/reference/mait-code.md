@@ -138,7 +138,9 @@ mait-code update [--no-pull] [--ref <tag|branch|sha>] [--force] [--claude-dir <p
 
 **Description**
 
-Advance the source tree to the right ref and — only if `HEAD` actually moved — reinstall via `uv tool install`, then refresh symlinks, settings and identity templates and bump the install record. A repeated update with nothing new upstream is a cheap no-op: the reinstall is skipped rather than rebuilding every package.
+Advance the source tree to the right ref and — only if the installed commit isn't `HEAD` — reinstall via `uv tool install`, then refresh symlinks, settings and identity templates and bump the install record. A repeated update with nothing new upstream is a cheap no-op: the reinstall is skipped rather than rebuilding every package. An install that failed is retried by the next update, since the install record only takes the new commit once `uv` succeeds.
+
+After a reinstall, the refresh steps run from the newly installed binary, so a release that changes how symlinks, settings or templates are refreshed takes effect in the same update. Only a change to the fetch-and-reinstall step itself waits for the following update.
 
 How the source is advanced depends on its current state — a bootstrap install pins to a release **tag** (detached HEAD), while a local-clone dev install sits on a **branch**:
 
