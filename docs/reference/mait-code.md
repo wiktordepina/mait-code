@@ -31,7 +31,8 @@ The CLI persists state at `~/.local/share/mait-code/install.json`
 
 - Created by `install`.
 - Updated by `update` (refreshes `updated_at`, preserving
-  `first_installed_at`).
+  `first_installed_at`, and records `installed_sha` once a reinstall
+  succeeds).
 - Read by `update`, `uninstall`, `status`, `doctor`, `settings`.
 - Removed by `uninstall`.
 
@@ -42,9 +43,16 @@ Schema (`schema_version: 2`):
   "source_dir": "/home/wiktor/projects/mait-code",
   "first_installed_at": "2026-05-27T10:00:00+00:00",
   "updated_at": "2026-07-09T14:30:00+00:00",
+  "installed_sha": "6cf1aa22f589d0d947a870a1609625b1e673181f",
   "schema_version": 2
 }
 ```
+
+`installed_sha` is the source commit the installed package was built
+from. `update` reinstalls whenever it differs from the source `HEAD`, so a
+failed install is retried by the next update. It is optional: a record
+without it (written before 0.96.0, or from a source that isn't a git
+checkout) makes the next update reinstall once.
 
 `first_installed_at` is frozen at the first install and carried across
 every `update`; `updated_at` is refreshed on each one — so `status`
@@ -94,7 +102,7 @@ creates data directories, copies templates, sets up symlinks
 6. Symlinks each `<source>/skills/<name>/` into `<claude-dir>/skills/` and each `<source>/agents/<file>` into `<claude-dir>/agents/`. `.gitkeep` placeholders are skipped.
 7. Writes `settings.toml`, starting from the existing file: every setting you've changed and the `[env]` table are kept, and `embedding-provider` changes only when `--embedding-provider` is passed. A fresh install gets the defaults with `embedding-provider = "local"`.
 8. Merges `<source>/config/settings.json` into `<claude-dir>/settings.json` (hooks, mcpServers, and a `MAIT_CODE_*` env entry for each setting in `settings.toml`). When the `mods` setting is on, also registers the [companion mod](../companion-mod.md) folder in the `CLAUDE_CODE_PLUGIN_DIRS` env entry. User-set keys are preserved verbatim. The write is atomic (tempfile + rename).
-9. Writes the install record.
+9. Writes the install record, with `installed_sha` set to the source `HEAD` when it is a git checkout.
 
 **Examples**
 
@@ -160,7 +168,7 @@ How the source is advanced depends on its current state — a bootstrap install 
 |------|---------|-------------|
 | `--no-pull` | off | Skip the network fetch and branch fast-forward; reinstall from whatever is currently checked out. `--ref` still checks out a local ref. |
 | `--ref <ref>` | *(none)* | `git checkout <ref>` (after a fetch unless `--no-pull`). Pins to a tag/branch/sha. |
-| `--force` | off | Reinstall even when the source `HEAD` did not move — e.g. to rebuild uncommitted working-tree edits on a dev checkout. |
+| `--force` | off | Reinstall even when the installed commit matches `HEAD` — e.g. to rebuild uncommitted working-tree edits on a dev checkout. |
 | `--claude-dir <path>` | `~/.claude` | Override the Claude Code config directory. |
 
 **Behaviour**
@@ -173,10 +181,11 @@ How the source is advanced depends on its current state — a bootstrap install 
     - `--ref` given → `git checkout <ref>`.
     - on a branch → `git merge --ff-only` (skipped under `--no-pull`).
     - detached HEAD → `git checkout --force <latest v* tag>`, discarding local edits to tracked files. Aborts if there are no tags and no `--ref`.
-6. If `HEAD` moved during step 5 (or `--force` was given): `uv tool install <source>[<extra>] --force --reinstall-package mait-code --python 3.13`. `--reinstall-package mait-code` forces a rebuild of just the local source — whose version does not bump between commits — while leaving unchanged third-party deps in place. The `[bedrock]` extra is applied when `embedding-provider` (step 3) is `bedrock`. If `HEAD` did not move and `--force` was not given, this step is skipped.
-7. Re-runs the symlink and settings-merge steps from `install` (picks up new skills, settings.json changes): every key set in `settings.toml` is mirrored into `settings.json` as its `MAIT_CODE_*` env entry, and the mod's `CLAUDE_CODE_PLUGIN_DIRS` entry is added or removed to match the `mods` setting. These run even when the reinstall is skipped.
-8. Syncs the identity templates, as `install` step 3 does — creating any the install predates and upgrading untouched copies of older ones. This runs the code loaded when the command started, so a template change shipped in the release being installed lands on the *next* update.
-9. Rewrites the install record with a fresh `updated_at`, preserving `first_installed_at`.
+6. If the record's `installed_sha` isn't the new `HEAD` (or `--force` was given): `uv tool install <source>[<extra>] --force --reinstall-package mait-code --python 3.13`. `--reinstall-package mait-code` forces a rebuild of just the local source — whose version does not bump between commits — while leaving unchanged third-party deps in place. The `[bedrock]` extra is applied when `embedding-provider` (step 3) is `bedrock`. uv runs from the source dir. On success the record's `installed_sha` is set to `HEAD`; on failure it keeps the old value, so the next update retries. If the installed commit already matches and `--force` was not given, this step is skipped.
+7. If step 6 reinstalled, the rest runs in the newly installed binary (`mait-code update --finish`, a hidden option), so a release that changes steps 8 to 10 applies in the same update. If uv can't name that binary, or it predates `--finish`, they run in the current process.
+8. Re-runs the symlink and settings-merge steps from `install` (picks up new skills, settings.json changes): every key set in `settings.toml` is mirrored into `settings.json` as its `MAIT_CODE_*` env entry, and the mod's `CLAUDE_CODE_PLUGIN_DIRS` entry is added or removed to match the `mods` setting. These run even when the reinstall is skipped.
+9. Syncs the identity templates, as `install` step 3 does — creating any the install predates and upgrading untouched copies of older ones.
+10. Rewrites the install record with a fresh `updated_at`, preserving `first_installed_at` and `installed_sha`.
 
 **Examples**
 
@@ -597,6 +606,7 @@ full tables for the board, the Initiatives view and the card detail screen.
 | `t` | Toggle a tag on the highlighted card (type the tag; present → removed, absent → added) |
 | `b` / `u` | Add / remove the `blocked` tag on the highlighted card (in place) |
 | `p` / `/` | Filter by project / search cards by title |
+| `#` | Go to a card by number (opens it) |
 | `v` / `d` / `a` | Toggle the In Review column / the Done column / archived cards |
 | `r` | Reload the board from the database |
 | `i` | Switch to the Initiatives view — epics with progress and their members |

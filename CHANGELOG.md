@@ -10,6 +10,15 @@ don't change the public surface. Everything is still in flux.
 
 ## [Unreleased]
 
+### Changed
+
+- **Docs catch up with 0.96.0.** The `mait-code` reference describes the
+  install record's `installed_sha`, the reinstall-when-not-installed rule,
+  `--force`, and update's hand-off to the new binary; the board key table
+  lists `#`.
+- **The bootstrap smoke test checks the install record** names the
+  installed commit and that an update with nothing new skips the reinstall.
+
 ## [0.96.0] — 2026-12-07
 
 ### Added
