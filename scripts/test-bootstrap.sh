@@ -71,6 +71,18 @@ docker run --rm \
         test -f "$HOME/.local/share/mait-code/install.json" \
             || { echo "install.json missing"; exit 1; }
 
+        # install record names the commit that was installed
+        src="$HOME/.local/share/mait-code/source"
+        [[ -d "$src/.git" ]] || src="$(sed -n "s/.*\"source_dir\": \"\(.*\)\".*/\1/p" "$HOME/.local/share/mait-code/install.json")"
+        head_sha=$(git -C "$src" rev-parse HEAD)
+        grep -q "\"installed_sha\": \"$head_sha\"" "$HOME/.local/share/mait-code/install.json" \
+            || { echo "install.json installed_sha != source HEAD"; cat "$HOME/.local/share/mait-code/install.json"; exit 1; }
+
+        # an update with nothing new skips the reinstall
+        mait-code update --no-pull --ref HEAD | tee /tmp/update.out
+        grep -q "source unchanged since last install" /tmp/update.out \
+            || { echo "no-op update reinstalled"; exit 1; }
+
         # data dir layout
         test -d "$HOME/.claude/mait-code-data/memory/observations" \
             || { echo "data dir not set up"; exit 1; }
