@@ -10,6 +10,8 @@ don't change the public surface. Everything is still in flux.
 
 ## [Unreleased]
 
+## [0.96.1] — 2026-12-07
+
 ### Changed
 
 - **Docs catch up with 0.96.0.** The `mait-code` reference describes the
@@ -3190,7 +3192,8 @@ Initial project scaffold establishing the core structure and tooling.
 Repository initialised with README.
 
 
-[Unreleased]: https://github.com/wiktordepina/mait-code/compare/v0.96.0...HEAD
+[Unreleased]: https://github.com/wiktordepina/mait-code/compare/v0.96.1...HEAD
+[0.96.1]: https://github.com/wiktordepina/mait-code/releases/tag/v0.96.1
 [0.96.0]: https://github.com/wiktordepina/mait-code/releases/tag/v0.96.0
 [0.95.0]: https://github.com/wiktordepina/mait-code/releases/tag/v0.95.0
 [0.94.0]: https://github.com/wiktordepina/mait-code/releases/tag/v0.94.0
