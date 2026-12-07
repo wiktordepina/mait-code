@@ -525,6 +525,7 @@ Links in the body (`[label](url)`) render as styled text but aren't clickable â€
 | <kbd>&lt;</kbd> / <kbd>&gt;</kbd> | Move the card left / right through the flow |
 | <kbd>p</kbd> | Filter by project (dropdown picker) |
 | <kbd>/</kbd> | Search cards by title |
+| <kbd>#</kbd> | Go to a card by number (opens it) |
 | <kbd>v</kbd> | Toggle the **In Review** column (it stays visible while it holds cards) |
 | <kbd>d</kbd> | Toggle the **Done** column |
 | <kbd>a</kbd> | Toggle the **Archived** pane |
