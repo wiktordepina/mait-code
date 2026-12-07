@@ -2675,8 +2675,8 @@
 </tr>
 <tr>
 <td>Work</td>
-<td><code>/work &lt;card&gt;</code></td>
-<td>Drive a card through the dev flow, refinement to pull request, recording each step on the card (manual only)</td>
+<td><code>/work &lt;card&gt; [--auto]</code></td>
+<td>Drive a card through the dev flow, refinement to pull request, recording each step on the card; <code>--auto</code> runs an eligible card unattended up to the PR question (manual only)</td>
 <td><strong>Implemented</strong></td>
 </tr>
 <tr>
@@ -2924,6 +2924,7 @@ conversation, one step at a time. Manual only: Claude never starts it on its
 own.</p>
 <p><strong>Usage:</strong>
 <div class="language-text highlight"><pre><span></span><code><span id="__span-11-1"><a id="__codelineno-11-1" name="__codelineno-11-1" href="#__codelineno-11-1"></a>/work 42                         # Take card #42 through the flow, or resume it
+</span><span id="__span-11-2"><a id="__codelineno-11-2" name="__codelineno-11-2" href="#__codelineno-11-2"></a>/work 42 --auto                  # Run eligible card #42 unattended, up to the PR question
 </span></code></pre></div></p>
 <p><strong>The steps</strong>, written to the card as a <a href="../../board/#playbook-runs">playbook run</a>
 so the board, the TUI and the companion mod's step row show where it is:</p>
@@ -3007,6 +3008,38 @@ so the board, the TUI and the companion mod's step row show where it is:</p>
   by a session that ended is offered a restart, and an open run from another
   playbook is never touched without asking. What the last pre-PR review covered
   is recorded as a card comment after each review, so it survives too.</li>
+</ul>
+<p><strong>Unattended runs (<code>--auto</code>).</strong> For a card that passes the
+<a href="../../board/#the-readiness-gate">readiness gate</a>. Everything that needs you
+happens at launch: the gate, a check that <code>.claude/worktrees/</code> is gitignored,
+<code>bind --exclusive</code> against a parallel session, ending the interactive run that
+prepared the card, and the move to In Progress. It then enters a fresh
+worktree, renames its branch to <code>feat/...</code> or <code>fix/...</code>, records
+<code>Worktree: &lt;path&gt;, branch &lt;name&gt;</code> on the card, and starts a <code>work-auto</code> run.</p>
+<ul>
+<li><strong>Steps 1 and 2 are skipped</strong>: the gate has shown the card is refined and
+  reviewed, and the run never edits the card's text or records a review,
+  either of which would withdraw the approval.</li>
+<li><strong>Decisions, not questions.</strong> Assumptions and review findings are decided
+  and logged; <code>/commit</code> commits without confirming; follow-ups are logged as
+  proposed cards and never added mid-run.</li>
+<li><strong>Parking.</strong> A contradiction with the card, a stop rule, a failed
+  <a href="../../board/#paths-checked"><code>paths check</code></a> or a test only you can run
+  pauses the step with a question and stops. <code>/work N</code> resumes it
+  interactively, inside the recorded worktree, trusting the record only when
+  Claude wrote it and it points under <code>.claude/worktrees/</code>.</li>
+<li><strong>A failed launch</strong> after the move to In Progress (no worktree, no run)
+  is reported with the way back: move the card to Refined and launch again,
+  or carry on with <code>/work N</code>.</li>
+<li><strong>Never weakens a test</strong> to get to green, whatever the card says.</li>
+<li><strong>Step 8 is unchanged</strong>: the decisions review and the push question.</li>
+<li><strong>Permissions stay on.</strong> It never uses a bypass mode or an auto-approving
+  nested <code>claude -p</code>, since <code>approve</code>'s guard is a <code>permissions.ask</code> rule.
+  Whether its checks and commits prompt depends on your permission mode; a
+  prompt that appears waits for you.</li>
+<li><strong>Handing off.</strong> An interactive <code>/work</code> on a card agreed for <code>auto</code> offers
+  to end its run after the design review, so you can approve and launch
+  <code>--auto</code>.</li>
 </ul>
 <p><strong>No hooks.</strong> <code>git push</code> and <code>gh pr create</code> are outside its grant, so the
 permission prompt backs up step 8's question. <code>mc-tool-board move</code> and

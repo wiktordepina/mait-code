@@ -6252,10 +6252,11 @@ against every rule, and each failing one is reported.</p>
         <p>Parse a paths section into <code>{"allowed": [...], "forbidden": [...]}</code>.</p>
 <p>Returns <code>None</code> if a bullet isn't an <code>Allowed:</code> or <code>Forbidden:</code> line,
 a label appears twice, a line holds text outside its backticked globs
-(an unquoted glob would otherwise be dropped), or a glob isn't
-repo-relative (absolute, or with a <code>..</code> part). Globs are the backticked
-spans of each line. Format only: a glob as broad as <code>**</code> passes, since
-its breadth is a refinement choice.</p>
+(an unquoted glob would otherwise be dropped), a glob isn't
+repo-relative (absolute, or with a <code>..</code> part), or a glob ends in <code>/</code>
+(it matches no file inside the directory, whose contents are <code>dir/**</code>). Globs are the
+backticked spans of each line. Format only: a glob as broad as <code>**</code>
+passes, since its breadth is a refinement choice.</p>
 
 
     </div>
@@ -6963,8 +6964,12 @@ the id is unknown.</p>
 
 <a href="#mait_code.tools.board.bind_session" class="headerlink" title="Permanent link">&para;</a></h2>
 <div class="language-python doc-signature highlight"><pre><span></span><code><span id="__span-0-1"><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a><span class="nf">bind_session</span><span class="p">(</span>
-</span><span id="__span-0-2"><a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a>    <span class="n">conn</span><span class="p">:</span> <span class="n"><span title="sqlite3.Connection">Connection</span></span><span class="p">,</span> <span class="n">card_id</span><span class="p">:</span> <span class="n"><span title="int">int</span></span><span class="p">,</span> <span class="n">session</span><span class="p">:</span> <span class="n"><a class="autorefs autorefs-internal" title="            SessionRef (mait_code.tools.board.sessions.SessionRef)" href="#mait_code.tools.board.SessionRef">SessionRef</a></span>
-</span><span id="__span-0-3"><a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span>
+</span><span id="__span-0-2"><a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a>    <span class="n">conn</span><span class="p">:</span> <span class="n"><span title="sqlite3.Connection">Connection</span></span><span class="p">,</span>
+</span><span id="__span-0-3"><a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a>    <span class="n">card_id</span><span class="p">:</span> <span class="n"><span title="int">int</span></span><span class="p">,</span>
+</span><span id="__span-0-4"><a id="__codelineno-0-4" name="__codelineno-0-4" href="#__codelineno-0-4"></a>    <span class="n">session</span><span class="p">:</span> <span class="n"><a class="autorefs autorefs-internal" title="            SessionRef (mait_code.tools.board.sessions.SessionRef)" href="#mait_code.tools.board.SessionRef">SessionRef</a></span><span class="p">,</span>
+</span><span id="__span-0-5"><a id="__codelineno-0-5" name="__codelineno-0-5" href="#__codelineno-0-5"></a>    <span class="o">*</span><span class="p">,</span>
+</span><span id="__span-0-6"><a id="__codelineno-0-6" name="__codelineno-0-6" href="#__codelineno-0-6"></a>    <span class="n">exclusive</span><span class="p">:</span> <span class="n"><span title="bool">bool</span></span> <span class="o">=</span> <span class="kc">False</span><span class="p">,</span>
+</span><span id="__span-0-7"><a id="__codelineno-0-7" name="__codelineno-0-7" href="#__codelineno-0-7"></a><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span>
 </span></code></pre></div>
 
     <div class="doc doc-contents first">
@@ -6972,10 +6977,14 @@ the id is unknown.</p>
         <p>Bind a Claude Code <em>session</em> to an open card, in any column.</p>
 <p>A binding means the session is working on the card, whichever column it
 sits in. Idempotent: re-binding the same session refreshes its pid and
-time. A card may carry several bindings (parallel sessions on one card).
-Raises :class:<code>CardNotFound</code> if the id is unknown, :class:<code>RelationError</code>
-for an epic (epics are never worked directly; checked first) and
-:class:<code>CardClosed</code> for a <code>done</code> or <code>archived</code> card.</p>
+time. A card may carry several bindings (parallel sessions on one card),
+unless <em>exclusive</em>: then a live binding from any other session id refuses
+the bind, checked and written in one write-locked transaction so two
+exclusive binds can't both pass. A binding whose process has gone doesn't
+count. Raises :class:<code>CardNotFound</code> if the id is unknown,
+:class:<code>RelationError</code> for an epic (epics are never worked directly;
+checked first), :class:<code>CardClosed</code> for a <code>done</code> or <code>archived</code> card
+and :class:<code>SessionConflict</code> for a refused exclusive bind.</p>
 
 
     </div>
