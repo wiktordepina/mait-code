@@ -2323,3 +2323,45 @@ class TestAutonomy:
     def test_other_levels_need_no_confirm(self, board_path: Path) -> None:
         card = self._pick(board_path, "manual", confirm=None)
         assert card["autonomy"] == "manual"
+
+
+class TestJump:
+    def _open(self, board_path: Path, *keys: str):
+        async def scenario():
+            app = BoardApp(db_path=board_path)
+            async with app.run_test() as pilot:
+                await pilot.pause()
+                await pilot.press("number_sign")
+                await pilot.pause()
+                await pilot.press(*keys)
+                await pilot.press("enter")
+                await pilot.pause()
+                screen = app.screen
+                return (
+                    screen._card["id"] if isinstance(screen, CardScreen) else None,
+                    type(screen).__name__,
+                )
+
+        return _run(scenario)
+
+    def test_hash_opens_the_numbered_card(self, board_path: Path) -> None:
+        ids = _seed(
+            board_path,
+            [
+                {"title": "alpha", "status": REFINED},
+                {"title": "beta", "status": REFINED},
+            ],
+        )
+        opened, _ = self._open(board_path, *str(ids["beta"]))
+        assert opened == ids["beta"]
+
+    def test_leading_hash_in_the_entry_is_accepted(self, board_path: Path) -> None:
+        ids = _seed(board_path, [{"title": "alpha", "status": REFINED}])
+        opened, _ = self._open(board_path, "number_sign", *str(ids["alpha"]))
+        assert opened == ids["alpha"]
+
+    def test_unknown_number_stays_on_the_board(self, board_path: Path) -> None:
+        _seed(board_path, [{"title": "alpha", "status": REFINED}])
+        opened, screen = self._open(board_path, *"999")
+        assert opened is None
+        assert screen != "JumpScreen"

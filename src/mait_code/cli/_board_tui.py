@@ -242,6 +242,7 @@ class BoardColumn(OptionList):
         Binding("u", "app.unblock", "Unblock"),
         Binding("p", "app.filter_project", "Project"),
         Binding("slash", "app.search", "Search"),
+        Binding("number_sign", "app.jump", "Go to"),
         Binding("v", "app.toggle_review", "Review"),
         Binding("d", "app.toggle_done", "Done"),
         Binding("a", "app.toggle_archived", "Archived"),
@@ -1438,6 +1439,48 @@ class SearchScreen(ModalScreen[str | None]):
         self.dismiss(None)
 
 
+class JumpScreen(ModalScreen[int | None]):
+    """Ask for a card number to open.
+
+    Resolves to the number, or ``None`` on escape/cancel or an empty entry. A
+    leading ``#`` is accepted, since that's how cards are written elsewhere.
+    """
+
+    BINDINGS = [("escape", "cancel", "Cancel")]
+
+    def compose(self) -> ComposeResult:
+        with Vertical(classes="modal-dialog"):
+            yield Label("Go to card", classes="modal-title")
+            yield Input(placeholder="card number, e.g. 42", id="jump-input")
+            with Horizontal(classes="modal-buttons"):
+                yield Button("Open", id="jump-apply", variant="primary")
+                yield Button("Cancel", id="jump-cancel")
+
+    def on_mount(self) -> None:
+        self.query_one("#jump-input", Input).focus()
+
+    def on_input_submitted(self, event: Input.Submitted) -> None:
+        self._submit()
+
+    def on_button_pressed(self, event: Button.Pressed) -> None:
+        if (event.button.id or "") == "jump-apply":
+            self._submit()
+        else:
+            self.dismiss(None)
+
+    def _submit(self) -> None:
+        raw = self.query_one("#jump-input", Input).value.strip().lstrip("#").strip()
+        if not raw:
+            self.dismiss(None)
+        elif raw.isdigit():
+            self.dismiss(int(raw))
+        else:
+            self.notify(f"{raw!r} isn't a card number.", severity="warning")
+
+    def action_cancel(self) -> None:
+        self.dismiss(None)
+
+
 #: Priority choices, low->high, as offered in the new/edit modals.
 _PRIORITIES: tuple[str, ...] = ("low", "medium", "high")
 
@@ -1844,6 +1887,11 @@ class BoardApp(MaitApp):
             self.action_search,
         )
         yield SystemCommand(
+            "Go to card",
+            "Open a card by its number",
+            self.action_jump,
+        )
+        yield SystemCommand(
             "Initiatives",
             "Switch between the kanban and the epics view",
             self.action_toggle_initiatives,
@@ -2101,6 +2149,18 @@ class BoardApp(MaitApp):
         if card is not None and card["kind"] == EPIC:
             card = service.get_epic(self._conn, card_id)
         return card
+
+    @work
+    async def action_jump(self) -> None:
+        card_id = await self.push_screen_wait(JumpScreen())
+        if card_id is None:
+            return
+        if not await self.open_card(card_id):
+            self.notify(f"No card #{card_id}.", severity="warning")
+            return
+        # Follow it on the board if it's in view; filters may hide it.
+        self._reload()
+        self._select_card(card_id)
 
     @work
     async def action_detail(self) -> None:
