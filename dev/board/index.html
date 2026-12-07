@@ -2663,7 +2663,9 @@ such a run, so you can see it at a glance:</p>
 <p>A run also keeps a <strong>decision log</strong>: every choice the playbook made in place
 of asking you, each numbered <code>D1</code>..<code>Dn</code> within the run, with what it chose,
 the alternatives, the reasoning and what it depends on. You review the open
-ones before the pull request is raised.</p>
+ones before the pull request is raised, and <code>review</code> refuses to move a card
+while any of its runs still has an open decision. The log is internal to the
+board: <code>/work</code> doesn't copy it into the pull request unless you ask.</p>
 <div class="language-bash highlight"><pre><span></span><code><span id="__span-2-1"><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a>mc-tool-board<span class="w"> </span>decision<span class="w"> </span>add<span class="w"> </span><span class="m">12</span><span class="w"> </span>--step<span class="w"> </span>implement<span class="w"> </span>--category<span class="w"> </span>naming<span class="w"> </span>--choice<span class="w"> </span><span class="s2">&quot;call it decision_lines&quot;</span><span class="w"> </span><span class="se">\</span>
 </span><span id="__span-2-2"><a id="__codelineno-2-2" name="__codelineno-2-2" href="#__codelineno-2-2"></a><span class="w">  </span>--reasoning<span class="w"> </span><span class="s2">&quot;matches run_lines&quot;</span>
 </span><span id="__span-2-3"><a id="__codelineno-2-3" name="__codelineno-2-3" href="#__codelineno-2-3"></a>mc-tool-board<span class="w"> </span>decision<span class="w"> </span>list<span class="w"> </span><span class="m">12</span><span class="w"> </span>--open
@@ -3028,6 +3030,10 @@ type is what's stored; the formatting only appears in the view.</p>
 <tr>
 <td><kbd>/</kbd></td>
 <td>Search cards by title</td>
+</tr>
+<tr>
+<td><kbd>#</kbd></td>
+<td>Go to a card by number (opens it)</td>
 </tr>
 <tr>
 <td><kbd>v</kbd></td>

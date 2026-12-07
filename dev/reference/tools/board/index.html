@@ -7855,7 +7855,10 @@ working on. Raises :class:<code>CardNotFound</code> if the id is unknown,
 <p>The card is parked between <code>in_progress</code> and <code>done</code> until its pull
 request merges, and its session bindings are released. Re-reviewing with
 a PR the card already carries (e.g. after a re-push) doesn't duplicate the
-reference. Raises :class:<code>CardNotFound</code> if the id is unknown.</p>
+reference.</p>
+<p>Raises :class:<code>CardNotFound</code> if the id is unknown and
+:class:<code>DecisionRefused</code> while any of the card's runs has an open
+decision: they are settled before the PR goes up, never after.</p>
 
 
     </div>
