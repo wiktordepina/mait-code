@@ -10,6 +10,51 @@ don't change the public surface. Everything is still in flux.
 
 ## [Unreleased]
 
+## [0.96.0] — 2026-12-07
+
+### Added
+
+- **`#` on the board jumps to a card by number.** Type `42` or `#42` and
+  the card's detail view opens; on close the board selects it unless a
+  filter hides it. Also in the command palette as "Go to card".
+- **Card numbers come with a gist.** The shipped communication style asks
+  for a few words next to every card number ("#42 (update retry)") so you
+  needn't open the board to know what's meant. Untouched copies of the
+  style upgrade on update.
+
+### Changed
+
+- **`/work` keeps the decision log out of PRs.** Decisions are session
+  internal: step 8 settles every one of them before the push question, and
+  the PR body no longer carries a Decisions section unless you ask for it.
+- **`mc-tool-board review` refuses while a decision is open** in any of the
+  card's runs, earlier ones included.
+- **Update refreshes from the new binary.** After a reinstall, the links,
+  settings, templates and install-record steps run in the freshly installed
+  `mait-code` (a hidden `update --finish`), so a release that changes them
+  takes effect in the same update. Only changes to the fetch-and-reinstall
+  step itself still wait for the following update. This release is itself
+  installed by the old code, so its own update behaves the old way.
+- **The `mait-code` CLI logs its invocations** like the other tools, so a
+  failed update leaves a trace.
+
+### Fixed
+
+- **`mait-code update` could stay stuck on an old version.** If `uv tool
+  install` failed after the checkout (for example, run from a deleted
+  directory), later updates saw `HEAD` unchanged and skipped the reinstall
+  for good while reporting the new version. uv now runs from the source
+  dir, and the install record keeps the commit actually installed, written
+  only once uv succeeds; update reinstalls whenever it differs from `HEAD`.
+  Records from older releases trigger one reinstall. The skip message now
+  says "source unchanged since last install".
+
+### Security
+
+- **filelock 4.3.3** clears 30 pip-audit advisories against 4.2.4 (via
+  fastembed -> huggingface-hub). Also bumps boto3, botocore, tomlkit and
+  typer to their latest patches.
+
 ## [0.95.0] — 2026-12-05
 
 ### Added
@@ -3136,7 +3181,8 @@ Initial project scaffold establishing the core structure and tooling.
 Repository initialised with README.
 
 
-[Unreleased]: https://github.com/wiktordepina/mait-code/compare/v0.95.0...HEAD
+[Unreleased]: https://github.com/wiktordepina/mait-code/compare/v0.96.0...HEAD
+[0.96.0]: https://github.com/wiktordepina/mait-code/releases/tag/v0.96.0
 [0.95.0]: https://github.com/wiktordepina/mait-code/releases/tag/v0.95.0
 [0.94.0]: https://github.com/wiktordepina/mait-code/releases/tag/v0.94.0
 [0.93.0]: https://github.com/wiktordepina/mait-code/releases/tag/v0.93.0
