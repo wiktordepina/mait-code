@@ -2968,7 +2968,8 @@ creates data directories, copies templates, sets up symlinks
 <div class="language-text highlight"><pre><span></span><code><span id="__span-3-1"><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a>mait-code update [--no-pull] [--ref &lt;tag|branch|sha&gt;] [--force] [--claude-dir &lt;path&gt;]
 </span></code></pre></div>
 <p><strong>Description</strong></p>
-<p>Advance the source tree to the right ref and — only if <code>HEAD</code> actually moved — reinstall via <code>uv tool install</code>, then refresh symlinks, settings and identity templates and bump the install record. A repeated update with nothing new upstream is a cheap no-op: the reinstall is skipped rather than rebuilding every package.</p>
+<p>Advance the source tree to the right ref and — only if the installed commit isn't <code>HEAD</code> — reinstall via <code>uv tool install</code>, then refresh symlinks, settings and identity templates and bump the install record. A repeated update with nothing new upstream is a cheap no-op: the reinstall is skipped rather than rebuilding every package. An install that failed is retried by the next update, since the install record only takes the new commit once <code>uv</code> succeeds.</p>
+<p>After a reinstall, the refresh steps run from the newly installed binary, so a release that changes how symlinks, settings or templates are refreshed takes effect in the same update. Only a change to the fetch-and-reinstall step itself waits for the following update.</p>
 <p>How the source is advanced depends on its current state — a bootstrap install pins to a release <strong>tag</strong> (detached HEAD), while a local-clone dev install sits on a <strong>branch</strong>:</p>
 <ul>
 <li><code>--ref &lt;X&gt;</code> given → checkout <code>X</code>.</li>
