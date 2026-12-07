@@ -9,7 +9,7 @@ from typer.testing import CliRunner
 
 from mait_code.cli import app
 from mait_code.cli._install import install
-from mait_code.cli._record import read_record
+from mait_code.cli._record import read_record, write_record
 from mait_code.cli._update import update
 
 runner = CliRunner()
@@ -59,8 +59,14 @@ class _FakeGit:
         return any(cmd[: len(prefix)] == prefix for cmd, _ in self.run_calls)
 
 
-def _install_first(fake_source: Path, provider: str = "local") -> None:
+def _install_first(
+    fake_source: Path, provider: str = "local", *, installed_sha: str | None = None
+) -> None:
     install(source_dir=fake_source, embedding_provider=provider)
+    if installed_sha is not None:
+        record = read_record()
+        record.installed_sha = installed_sha
+        write_record(record)
 
 
 class TestUpdateDetachedHead:
@@ -254,7 +260,7 @@ class TestUpdateIdempotency:
     def test_unchanged_head_skips_reinstall(
         self, fake_home: Path, fake_source: Path
     ) -> None:
-        _install_first(fake_source)
+        _install_first(fake_source, installed_sha="same")
         # Same sha before and after the advance -> nothing moved.
         git = _FakeGit(branch="main", tags=[], heads=["same", "same"])
 
@@ -288,7 +294,7 @@ class TestUpdateIdempotency:
     ) -> None:
         # Even on a no-op reinstall, the cheap config-refresh steps run so a
         # new skill shipped without a commit bump still gets linked.
-        _install_first(fake_source)
+        _install_first(fake_source, installed_sha="same")
         new_skill = fake_source / "skills" / "fresh"
         new_skill.mkdir()
         (new_skill / "SKILL.md").write_text("fresh skill\n")
@@ -299,6 +305,56 @@ class TestUpdateIdempotency:
         assert summary.reinstalled is False
         assert (fake_home / ".claude" / "skills" / "fresh").is_symlink()
         assert any(p.name == "fresh" for p in summary.skills.created)
+
+    def test_unknown_installed_sha_reinstalls(
+        self, fake_home: Path, fake_source: Path
+    ) -> None:
+        # A record from before installed_sha existed: reinstall once.
+        _install_first(fake_source)
+        git = _FakeGit(branch="main", tags=[], heads=["same", "same"])
+
+        summary = update(no_pull=True, runner=git.run, capture=git.capture)
+
+        assert summary.reinstalled is True
+        assert read_record().installed_sha == "same"
+
+    def test_uv_runs_from_the_source_dir(
+        self, fake_home: Path, fake_source: Path
+    ) -> None:
+        # uv refuses to start from a deleted cwd, so it must not inherit ours.
+        _install_first(fake_source)
+        git = _FakeGit(branch="main", tags=[])
+
+        update(no_pull=True, runner=git.run, capture=git.capture)
+
+        uv_cwds = [
+            cwd for cmd, cwd in git.run_calls if cmd[:3] == ["uv", "tool", "install"]
+        ]
+        assert uv_cwds == [Path(read_record().source_dir)]
+
+    def test_failed_install_is_retried_when_head_has_not_moved(
+        self, fake_home: Path, fake_source: Path
+    ) -> None:
+        import subprocess
+
+        _install_first(fake_source, installed_sha="old")
+        failing = _FakeGit(branch="main", tags=[], heads=["new"])
+
+        def run(cmd: list[str], *, cwd: Path | None = None) -> None:
+            failing.run(cmd, cwd=cwd)
+            if cmd[:3] == ["uv", "tool", "install"]:
+                raise subprocess.CalledProcessError(1, cmd)
+
+        with pytest.raises(subprocess.CalledProcessError):
+            update(no_pull=True, runner=run, capture=failing.capture)
+        assert read_record().installed_sha == "old"
+
+        retry = _FakeGit(branch="main", tags=[], heads=["new"])
+        summary = update(no_pull=True, runner=retry.run, capture=retry.capture)
+
+        assert retry.ran(["uv", "tool", "install"])
+        assert summary.reinstalled is True
+        assert read_record().installed_sha == "new"
 
     def test_no_record_raises(self, fake_home: Path) -> None:
         from mait_code.cli._record import RecordError
@@ -464,6 +520,111 @@ class TestUpdateCommand:
         # list repr, and never a traceback.
         assert "failed (exit 1)" in result.output
         assert "Traceback" not in result.output
+
+
+class TestUpdateHandOff:
+    """After a reinstall, phase 2 runs in the newly installed binary."""
+
+    def _patch(self, monkeypatch, git: _FakeGit, binary: Path | None, rc: int = 0):
+        calls: list[list[str]] = []
+
+        class _Done:
+            returncode = rc
+
+        def fake_run(cmd, **kwargs):
+            calls.append(cmd)
+            return _Done()
+
+        monkeypatch.setattr("mait_code.cli._update.default_runner", git.run)
+        monkeypatch.setattr("mait_code.cli._update.default_capture", git.capture)
+        monkeypatch.setattr("mait_code.cli._installed_binary", lambda: binary)
+        monkeypatch.setattr("mait_code.cli.subprocess.run", fake_run)
+        return calls
+
+    def test_reinstall_hands_phase_two_to_the_new_binary(
+        self, fake_home: Path, fake_source: Path, monkeypatch, tmp_path: Path
+    ) -> None:
+        _install_first(fake_source)
+        binary = tmp_path / "mait-code"
+        calls = self._patch(monkeypatch, _FakeGit(branch="main"), binary, rc=0)
+
+        result = runner.invoke(app, ["update"])
+
+        assert result.exit_code == 0, result.output
+        assert calls == [
+            [
+                str(binary),
+                "update",
+                "--finish",
+                "--landed-on",
+                "branch main",
+                "--fetched",
+                "--reinstalled",
+            ]
+        ]
+        # The child renders the summary, not this process.
+        assert "Updated mait-code" not in result.output
+
+    def test_hand_off_exit_code_propagates(
+        self, fake_home: Path, fake_source: Path, monkeypatch, tmp_path: Path
+    ) -> None:
+        _install_first(fake_source)
+        self._patch(monkeypatch, _FakeGit(branch="main"), tmp_path / "m", rc=1)
+
+        result = runner.invoke(app, ["update", "--no-pull"])
+
+        assert result.exit_code == 1
+
+    def test_binary_without_finish_falls_back_in_process(
+        self, fake_home: Path, fake_source: Path, monkeypatch, tmp_path: Path
+    ) -> None:
+        # A --ref back to a release that predates --finish: usage error (2).
+        _install_first(fake_source)
+        self._patch(monkeypatch, _FakeGit(branch="main"), tmp_path / "m", rc=2)
+
+        result = runner.invoke(app, ["update", "--no-pull"])
+
+        assert result.exit_code == 0, result.output
+        assert "Updated mait-code" in result.output
+
+    def test_no_reinstall_stays_in_process(
+        self, fake_home: Path, fake_source: Path, monkeypatch, tmp_path: Path
+    ) -> None:
+        _install_first(fake_source, installed_sha="same")
+        git = _FakeGit(branch="main", heads=["same"])
+        calls = self._patch(monkeypatch, git, tmp_path / "m")
+
+        result = runner.invoke(app, ["update", "--no-pull"])
+
+        assert result.exit_code == 0, result.output
+        assert calls == []
+        assert "source unchanged since last install" in result.output
+
+    def test_finish_runs_only_phase_two(
+        self, fake_home: Path, fake_source: Path, monkeypatch
+    ) -> None:
+        _install_first(fake_source, installed_sha="abc")
+        git = _FakeGit(branch="main")
+        monkeypatch.setattr("mait_code.cli._update.default_runner", git.run)
+        monkeypatch.setattr("mait_code.cli._update.default_capture", git.capture)
+
+        result = runner.invoke(
+            app,
+            [
+                "update",
+                "--finish",
+                "--landed-on",
+                "v9.9.9",
+                "--fetched",
+                "--reinstalled",
+            ],
+        )
+
+        assert result.exit_code == 0, result.output
+        assert git.run_calls == []
+        assert "now on v9.9.9" in result.output
+        assert "reinstalled" in result.output
+        assert read_record().installed_sha == "abc"
 
 
 class TestUpdateIdentityTemplates:

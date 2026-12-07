@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import hashlib
 import shutil
+import subprocess
 from pathlib import Path
 
 from mait_code.cli._paths import claude_dir as default_claude_dir
@@ -163,6 +164,21 @@ def sync_identity_templates(
     return copied, upgraded
 
 
+def _source_head(source_dir: Path) -> str | None:
+    """The source checkout's ``HEAD`` sha, or ``None`` if git can't say."""
+    try:
+        result = subprocess.run(
+            ["git", "rev-parse", "HEAD"],
+            cwd=source_dir,
+            check=True,
+            capture_output=True,
+            text=True,
+        )
+    except (OSError, subprocess.CalledProcessError):
+        return None
+    return result.stdout.strip() or None
+
+
 def verify_source(source_dir: Path) -> None:
     """Validate that ``source_dir`` looks like a mait-code clone.
 
@@ -269,7 +285,11 @@ def install(
     write_claude_settings(settings_path, merged)
 
     # 9. Install record.
-    record = InstallRecord.new(source_dir=source_dir)
+    # The shim (install.sh / bootstrap.sh) ran `uv tool install` from this
+    # source just before, so its HEAD is what's installed.
+    record = InstallRecord.new(
+        source_dir=source_dir, installed_sha=_source_head(source_dir)
+    )
     write_record(record)
 
     return InstallSummary(

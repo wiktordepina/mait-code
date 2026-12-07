@@ -84,6 +84,37 @@ class TestInstallRecord:
         loaded = read_record()
         assert loaded == record
 
+    def test_round_trip_keeps_installed_sha(self, fake_home: Path) -> None:
+        record = InstallRecord(
+            source_dir="/some/path",
+            first_installed_at="2026-05-27T10:00:00+00:00",
+            updated_at="2026-06-01T12:00:00+00:00",
+            installed_sha="abc123",
+        )
+        write_record(record)
+        assert read_record().installed_sha == "abc123"
+
+    def test_record_without_installed_sha_reads_as_unknown(
+        self, fake_home: Path
+    ) -> None:
+        import json
+
+        from mait_code.cli._paths import install_record_path
+
+        target = install_record_path()
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(
+            json.dumps(
+                {
+                    "source_dir": "/some/path",
+                    "first_installed_at": "2026-05-27T10:00:00+00:00",
+                    "updated_at": "2026-06-01T12:00:00+00:00",
+                    "schema_version": 2,
+                }
+            )
+        )
+        assert read_record().installed_sha is None
+
     def test_reads_old_record_with_removed_fields(self, fake_home: Path) -> None:
         """Old install records with version/embedding_provider still parse."""
         import json

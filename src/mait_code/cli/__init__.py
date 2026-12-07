@@ -58,7 +58,9 @@ from mait_code.cli._uninstall import (
 )
 from mait_code.cli._update import (
     UpdateSummary,
-    update as _update_impl,
+    advance as _advance_impl,
+    installed_binary as _installed_binary,
+    refresh as _refresh_impl,
 )
 from mait_code.cli._paths import (
     claude_dir,
@@ -370,15 +372,32 @@ def update_cmd(
             help="Override the Claude Code config directory.",
         ),
     ] = None,
+    # The hand-off from phase 1 to the newly installed binary. An older
+    # binary's phase 1 passes exactly these, so they must keep working.
+    finish: Annotated[bool, typer.Option("--finish", hidden=True)] = False,
+    landed_on: Annotated[str, typer.Option("--landed-on", hidden=True)] = "",
+    fetched: Annotated[bool, typer.Option("--fetched", hidden=True)] = False,
+    reinstalled: Annotated[bool, typer.Option("--reinstalled", hidden=True)] = False,
 ) -> None:
     """Pull latest source, reinstall via uv tool, refresh symlinks and settings."""
     try:
-        summary = _update_impl(
-            no_pull=no_pull,
-            ref=ref,
-            force=force,
-            claude_dir=claude_dir_override,
-        )
+        if finish:
+            summary = _refresh_impl(
+                fetched=fetched,
+                landed_on=landed_on,
+                reinstalled=reinstalled,
+                claude_dir=claude_dir_override,
+            )
+        else:
+            moved = _advance_impl(no_pull=no_pull, ref=ref, force=force)
+            if moved.reinstalled:
+                _hand_off_refresh(moved, claude_dir_override)
+            summary = _refresh_impl(
+                fetched=moved.fetched,
+                landed_on=moved.landed_on,
+                reinstalled=moved.reinstalled,
+                claude_dir=claude_dir_override,
+            )
     except (RecordError, ValueError) as exc:
         print_error(str(exc))
         raise typer.Exit(code=1) from None
@@ -391,6 +410,33 @@ def update_cmd(
         raise typer.Exit(code=1) from None
 
     _render_update_summary(summary)
+
+
+#: Click's exit code for a usage error: the binary has no ``--finish``.
+_USAGE_ERROR = 2
+
+
+def _hand_off_refresh(moved, claude_dir_override: Path | None) -> None:
+    """Run phase 2 in the binary phase 1 just installed, and exit with it.
+
+    Returns only when that can't happen - uv can't name the binary, or it
+    predates ``--finish`` (a ``--ref`` back to an older release) - so the
+    caller falls back to running phase 2 itself.
+    """
+    binary = _installed_binary()
+    if binary is None:
+        return
+    cmd = [str(binary), "update", "--finish", "--landed-on", moved.landed_on]
+    if moved.fetched:
+        cmd.append("--fetched")
+    if moved.reinstalled:
+        cmd.append("--reinstalled")
+    if claude_dir_override is not None:
+        cmd += ["--claude-dir", str(claude_dir_override)]
+    result = subprocess.run(cmd, check=False)
+    if result.returncode == _USAGE_ERROR:
+        return
+    raise typer.Exit(code=result.returncode)
 
 
 def _render_update_summary(summary: UpdateSummary) -> None:
@@ -409,7 +455,7 @@ def _render_update_summary(summary: UpdateSummary) -> None:
     if summary.reinstalled:
         pieces.append(f"reinstalled {version}")
     else:
-        pieces.append(f"already current ({version}), reinstall skipped")
+        pieces.append(f"source unchanged since last install ({version})")
     print_success(f"Updated mait-code: {', '.join(pieces)}.")
     console.print(f"  Source: {record.source_dir}", markup=False, soft_wrap=True)
     console.print(
@@ -1263,11 +1309,15 @@ def _logs_render() -> None:
 
 def main() -> None:
     """Console-script entry point declared in ``pyproject.toml``."""
-    # The mait-code CLI doesn't route through setup_logging(), so the
-    # settings [env] table is injected here - doctor --fix needs e.g.
-    # AWS_PROFILE for Bedrock embedding just like the mc-tool-* tools.
+    # Imported here: mait_code.logging imports mait_code.cli._paths, which
+    # loads this package, so a module-level import is circular.
+    from mait_code.logging import log_invocation
+
+    # log_invocation's setup_logging() injects the settings [env] table too,
+    # but only once the wrapper runs; doing it here as well keeps it explicit
+    # that doctor --fix needs e.g. AWS_PROFILE for Bedrock embedding.
     _apply_env()
-    app()
+    log_invocation(name="mait-code")(app)()
 
 
 if __name__ == "__main__":

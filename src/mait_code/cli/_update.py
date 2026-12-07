@@ -29,14 +29,21 @@ This is the fix for the bug where ``git pull`` was run unconditionally
 and failed on a tag-pinned (detached HEAD) install with "You are not
 currently on a branch".
 
-Idempotency: the reinstall is the expensive part, so it is skipped when
-the advance step left ``HEAD`` on the same commit it started on. A
+Idempotency: the reinstall is the expensive part, so it runs only when
+the commit the install record says is installed differs from ``HEAD``. A
 repeated ``mait-code update`` with nothing new upstream is therefore a
-cheap no-op rather than a full rebuild of every package. ``--force``
-reinstalls regardless (e.g. to pick up uncommitted working-tree edits on
-a dev checkout). When a reinstall *does* run, it uses
-``--reinstall-package mait-code`` so only the local source package is
-rebuilt; unchanged third-party dependencies are left in place.
+cheap no-op, while an install that failed after the checkout is retried by
+the next update instead of being skipped forever. ``--force`` reinstalls
+regardless (e.g. to pick up uncommitted working-tree edits on a dev
+checkout). A reinstall uses ``--reinstall-package mait-code`` so only the
+local source package is rebuilt; unchanged third-party dependencies stay.
+
+Two phases: :func:`advance` (fetch, checkout, reinstall) runs on the code
+that was installed when the command started. :func:`refresh` (links,
+settings, templates, record) is everything after; when a reinstall
+happened the CLI runs it from the new binary, so an update that changes
+those steps takes effect in the same run. A change to :func:`advance`
+itself still applies from the following update.
 
 The subprocess calls are kept narrow and explicit so tests can replace
 them with stubs without having to patch the heavier orchestrator.
@@ -78,6 +85,10 @@ __all__ = [
     "Capture",
     "Runner",
     "UpdateSummary",
+    "Advance",
+    "advance",
+    "refresh",
+    "installed_binary",
     "default_capture",
     "default_runner",
     "update",
@@ -192,6 +203,23 @@ class UpdateSummary:
         self.settings_path = settings_path
 
 
+class Advance:
+    """What phase 1 of an update did: the source move and the reinstall."""
+
+    def __init__(
+        self,
+        *,
+        record: InstallRecord,
+        fetched: bool,
+        landed_on: str,
+        reinstalled: bool,
+    ) -> None:
+        self.record = record
+        self.fetched = fetched
+        self.landed_on = landed_on
+        self.reinstalled = reinstalled
+
+
 def update(
     *,
     no_pull: bool = False,
@@ -202,7 +230,73 @@ def update(
     runner: Runner | None = None,
     capture: Capture | None = None,
 ) -> UpdateSummary:
-    """Run the update flow.
+    """Run both phases of the update in this process.
+
+    The CLI runs phase 2 from the freshly installed binary instead when
+    phase 1 reinstalled (see :func:`advance` and :func:`refresh`); this
+    in-process form is what tests and a no-reinstall update use.
+
+    Args:
+        no_pull: See :func:`advance`.
+        ref: See :func:`advance`.
+        force: See :func:`advance`.
+        claude_dir: See :func:`refresh`.
+        data_dir: See :func:`refresh`.
+        runner: Mutating subprocess runner for tests to stub out.
+        capture: Read-only command runner for tests to stub out.
+
+    Returns:
+        An :class:`UpdateSummary`.
+
+    Raises:
+        ValueError: As :func:`advance` and :func:`refresh` raise it.
+    """
+    moved = advance(
+        no_pull=no_pull, ref=ref, force=force, runner=runner, capture=capture
+    )
+    return refresh(
+        fetched=moved.fetched,
+        landed_on=moved.landed_on,
+        reinstalled=moved.reinstalled,
+        claude_dir=claude_dir,
+        data_dir=data_dir,
+    )
+
+
+def _embedding_provider(user_settings: dict) -> str:
+    # The embedding provider is read from the centralised settings file,
+    # which `mait-code install` writes on every install (0.19.0+). A missing
+    # provider means the install predates centralised settings - fail with a
+    # pointer to `install` rather than silently defaulting, which would drop
+    # the bedrock extra from the reinstall.
+    embedding_provider = user_settings.get("embedding-provider")
+    if embedding_provider is None:
+        raise ValueError(
+            "no embedding-provider in the mait-code settings file; "
+            "run `mait-code install` to create it."
+        )
+    if embedding_provider not in EMBEDDING_PROVIDERS:
+        raise ValueError(
+            f"embedding-provider is {embedding_provider!r}; "
+            f"expected one of {EMBEDDING_PROVIDERS}"
+        )
+    return embedding_provider
+
+
+def advance(
+    *,
+    no_pull: bool = False,
+    ref: str | None = None,
+    force: bool = False,
+    runner: Runner | None = None,
+    capture: Capture | None = None,
+) -> Advance:
+    """Phase 1: move the source to the right ref and reinstall if needed.
+
+    This phase always runs on the code that was installed when the command
+    started, so it is kept to the fetch, the checkout and ``uv tool
+    install``. Everything else is :func:`refresh`, which the CLI runs from
+    the new binary.
 
     Args:
         no_pull: Skip the network fetch and any branch fast-forward;
@@ -210,18 +304,14 @@ def update(
             still checks out (a local) ref.
         ref: If set, ``git checkout <ref>`` (after a fetch unless
             ``no_pull``). Pins to a tag/branch/sha.
-        force: Reinstall even when the source ``HEAD`` did not move.
-            Useful to rebuild from uncommitted working-tree edits on a
-            dev checkout, where the commit is unchanged but files differ.
-        claude_dir: Override the Claude Code config dir (defaults to
-            :func:`~mait_code.cli._paths.claude_dir`).
-        data_dir: Override the mait-code data dir (defaults to
-            :func:`~mait_code.cli._paths.data_dir`).
+        force: Reinstall even when the installed commit matches the source
+            ``HEAD``. Useful to rebuild from uncommitted working-tree edits
+            on a dev checkout, where the commit is unchanged but files differ.
         runner: Mutating subprocess runner for tests to stub out.
         capture: Read-only command runner for tests to stub out.
 
     Returns:
-        An :class:`UpdateSummary`.
+        An :class:`Advance`.
 
     Raises:
         ValueError: If the install record's source directory no longer
@@ -238,27 +328,9 @@ def update(
     record = read_record()
     source_dir = Path(record.source_dir)
     verify_source(source_dir)
+    embedding_provider = _embedding_provider(read_mait_settings())
 
-    # The embedding provider is read from the centralised settings file,
-    # which `mait-code install` writes on every install (0.19.0+). A missing
-    # provider means the install predates centralised settings - fail with a
-    # pointer to `install` rather than silently defaulting, which would drop
-    # the bedrock extra from the reinstall below.
-    user_settings = read_mait_settings()
-    embedding_provider = user_settings.get("embedding-provider")
-    if embedding_provider is None:
-        raise ValueError(
-            "no embedding-provider in the mait-code settings file; "
-            "run `mait-code install` to create it."
-        )
-    if embedding_provider not in EMBEDDING_PROVIDERS:
-        raise ValueError(
-            f"embedding-provider is {embedding_provider!r}; "
-            f"expected one of {EMBEDDING_PROVIDERS}"
-        )
-
-    # 1. Advance the source tree to the right ref, tracking whether HEAD
-    #    actually moved so we can skip a needless reinstall below.
+    # 1. Advance the source tree to the right ref.
     #
     #    Every git invocation is `--quiet`: the fetch progress, the
     #    "Previous HEAD position was.../HEAD is now at..." checkout chatter and
@@ -267,7 +339,6 @@ def update(
     #    `console.status` spinner covers the network round-trip so the now-
     #    silent stretch doesn't read as a hang. Errors still reach stderr -
     #    `--quiet` suppresses progress, not failures.
-    head_before = _head(capture, source_dir)
     fetched = False
     with console.status("Fetching latest source…"):
         if not no_pull:
@@ -307,20 +378,22 @@ def update(
                 )
                 landed_on = latest
 
-    head_after = _head(capture, source_dir)
+    head = _head(capture, source_dir)
 
-    # 2. uv tool install &mdash; only when the source actually changed (or
-    #    --force). uv keys its build cache on the package version, which does
-    #    not bump between commits, so `--reinstall-package mait-code` forces a
-    #    rebuild of just the local source; unchanged deps stay put. Skipping
-    #    this entirely on a no-op is what makes a repeated update cheap.
-    reinstalled = force or head_after != head_before
+    # 2. uv tool install - whenever the installed commit isn't HEAD (or
+    #    --force). Comparing against the recorded install rather than "did
+    #    HEAD move this run" is what retries an install that failed after
+    #    the checkout. uv keys its build cache on the package version, which
+    #    does not bump between commits, so `--reinstall-package mait-code`
+    #    forces a rebuild of just the local source; unchanged deps stay put.
+    reinstalled = force or record.installed_sha != head
     if reinstalled:
         extra = "[bedrock]" if embedding_provider == "bedrock" else ""
         # `--quiet` drops uv's "Resolved N packages" line and the full
         # `+ package==version` install listing - dozens of lines the user
         # didn't ask for. The spinner stands in for the (often multi-second)
-        # rebuild so the wait is legible.
+        # rebuild so the wait is legible. `cwd` matters: uv refuses to start
+        # when the caller's directory has been deleted.
         with console.status("Reinstalling mait-code…"):
             runner(
                 [
@@ -335,7 +408,53 @@ def update(
                     "3.13",
                     "--quiet",
                 ],
+                cwd=source_dir,
             )
+        # Recorded only once uv has succeeded: if it raised, the old sha
+        # stays and the next update tries again.
+        record = InstallRecord.new(
+            source_dir=source_dir,
+            first_installed_at=record.first_installed_at,
+            installed_sha=head,
+        )
+        write_record(record)
+
+    return Advance(
+        record=record, fetched=fetched, landed_on=landed_on, reinstalled=reinstalled
+    )
+
+
+def refresh(
+    *,
+    fetched: bool,
+    landed_on: str,
+    reinstalled: bool,
+    claude_dir: Path | None = None,
+    data_dir: Path | None = None,
+) -> UpdateSummary:
+    """Phase 2: refresh links, settings, templates and the install record.
+
+    After a reinstall the CLI runs this from the new binary
+    (``mait-code update --finish``), so a change here takes effect in the
+    same update that ships it. *fetched*, *landed_on* and *reinstalled* are
+    phase 1's results, carried over for the summary.
+
+    Args:
+        fetched: Whether phase 1 fetched from the remote.
+        landed_on: What phase 1 checked out, for the summary.
+        reinstalled: Whether phase 1 reinstalled the package.
+        claude_dir: Override the Claude Code config dir (defaults to
+            :func:`~mait_code.cli._paths.claude_dir`).
+        data_dir: Override the mait-code data dir (defaults to
+            :func:`~mait_code.cli._paths.data_dir`).
+
+    Returns:
+        An :class:`UpdateSummary`.
+    """
+    record = read_record()
+    source_dir = Path(record.source_dir)
+    verify_source(source_dir)
+    user_settings = read_mait_settings()
 
     # 3. Refresh symlinks + settings.
     cdir = (claude_dir if claude_dir is not None else default_claude_dir()).resolve()
@@ -356,17 +475,17 @@ def update(
 
     # 4. Identity templates: create any the install predates (e.g.
     #    communication_style.md, new in 0.77.0) and refresh untouched old
-    #    copies. Edited files are never overwritten. This runs the code that
-    #    was loaded when the command started, so a template change shipped in
-    #    the release being installed takes effect on the *next* update.
+    #    copies. Edited files are never overwritten.
     ddir = (data_dir if data_dir is not None else default_data_dir()).resolve()
     ddir.mkdir(parents=True, exist_ok=True)
     templates_copied, templates_upgraded = sync_identity_templates(source_dir, ddir)
 
-    # 5. Bump the install record, preserving the original first-install date.
+    # 5. Bump the install record, preserving the original first-install date
+    #    and the commit phase 1 recorded as installed.
     refreshed = InstallRecord.new(
         source_dir=source_dir,
         first_installed_at=record.first_installed_at,
+        installed_sha=record.installed_sha,
     )
     write_record(refreshed)
 
@@ -383,3 +502,20 @@ def update(
         templates_upgraded=templates_upgraded,
         settings_path=settings_path,
     )
+
+
+def installed_binary(capture: Capture | None = None) -> Path | None:
+    """The ``mait-code`` executable ``uv tool install`` put in place.
+
+    Asked of uv rather than ``PATH``: under ``uv run`` or another venv,
+    ``PATH`` finds a different ``mait-code`` than the one just installed.
+    Returns ``None`` when uv can't say or the file isn't there.
+    """
+    if capture is None:
+        capture = default_capture
+    try:
+        bin_dir = capture(["uv", "tool", "dir", "--bin"])
+    except (OSError, subprocess.CalledProcessError):
+        return None
+    binary = Path(bin_dir) / "mait-code"
+    return binary if binary.is_file() else None
