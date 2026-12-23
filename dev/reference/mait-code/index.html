@@ -2847,7 +2847,8 @@ examples, exit codes.</p>
 <ul>
 <li>Created by <code>install</code>.</li>
 <li>Updated by <code>update</code> (refreshes <code>updated_at</code>, preserving
-  <code>first_installed_at</code>).</li>
+  <code>first_installed_at</code>, and records <code>installed_sha</code> once a reinstall
+  succeeds).</li>
 <li>Read by <code>update</code>, <code>uninstall</code>, <code>status</code>, <code>doctor</code>, <code>settings</code>.</li>
 <li>Removed by <code>uninstall</code>.</li>
 </ul>
@@ -2856,9 +2857,15 @@ examples, exit codes.</p>
 </span><span id="__span-0-2"><a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a><span class="w">  </span><span class="nt">&quot;source_dir&quot;</span><span class="p">:</span><span class="w"> </span><span class="s2">&quot;/home/wiktor/projects/mait-code&quot;</span><span class="p">,</span>
 </span><span id="__span-0-3"><a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a><span class="w">  </span><span class="nt">&quot;first_installed_at&quot;</span><span class="p">:</span><span class="w"> </span><span class="s2">&quot;2026-05-27T10:00:00+00:00&quot;</span><span class="p">,</span>
 </span><span id="__span-0-4"><a id="__codelineno-0-4" name="__codelineno-0-4" href="#__codelineno-0-4"></a><span class="w">  </span><span class="nt">&quot;updated_at&quot;</span><span class="p">:</span><span class="w"> </span><span class="s2">&quot;2026-07-09T14:30:00+00:00&quot;</span><span class="p">,</span>
-</span><span id="__span-0-5"><a id="__codelineno-0-5" name="__codelineno-0-5" href="#__codelineno-0-5"></a><span class="w">  </span><span class="nt">&quot;schema_version&quot;</span><span class="p">:</span><span class="w"> </span><span class="mi">2</span>
-</span><span id="__span-0-6"><a id="__codelineno-0-6" name="__codelineno-0-6" href="#__codelineno-0-6"></a><span class="p">}</span>
+</span><span id="__span-0-5"><a id="__codelineno-0-5" name="__codelineno-0-5" href="#__codelineno-0-5"></a><span class="w">  </span><span class="nt">&quot;installed_sha&quot;</span><span class="p">:</span><span class="w"> </span><span class="s2">&quot;6cf1aa22f589d0d947a870a1609625b1e673181f&quot;</span><span class="p">,</span>
+</span><span id="__span-0-6"><a id="__codelineno-0-6" name="__codelineno-0-6" href="#__codelineno-0-6"></a><span class="w">  </span><span class="nt">&quot;schema_version&quot;</span><span class="p">:</span><span class="w"> </span><span class="mi">2</span>
+</span><span id="__span-0-7"><a id="__codelineno-0-7" name="__codelineno-0-7" href="#__codelineno-0-7"></a><span class="p">}</span>
 </span></code></pre></div>
+<p><code>installed_sha</code> is the source commit the installed package was built
+from. <code>update</code> reinstalls whenever it differs from the source <code>HEAD</code>, so a
+failed install is retried by the next update. It is optional: a record
+without it (written before 0.96.0, or from a source that isn't a git
+checkout) makes the next update reinstall once.</p>
 <p><code>first_installed_at</code> is frozen at the first install and carried across
 every <code>update</code>; <code>updated_at</code> is refreshed on each one — so <code>status</code>
 shows both an install date and a last-updated date.</p>
@@ -2921,7 +2928,7 @@ creates data directories, copies templates, sets up symlinks
 <li>Symlinks each <code>&lt;source&gt;/skills/&lt;name&gt;/</code> into <code>&lt;claude-dir&gt;/skills/</code> and each <code>&lt;source&gt;/agents/&lt;file&gt;</code> into <code>&lt;claude-dir&gt;/agents/</code>. <code>.gitkeep</code> placeholders are skipped.</li>
 <li>Writes <code>settings.toml</code>, starting from the existing file: every setting you've changed and the <code>[env]</code> table are kept, and <code>embedding-provider</code> changes only when <code>--embedding-provider</code> is passed. A fresh install gets the defaults with <code>embedding-provider = "local"</code>.</li>
 <li>Merges <code>&lt;source&gt;/config/settings.json</code> into <code>&lt;claude-dir&gt;/settings.json</code> (hooks, mcpServers, and a <code>MAIT_CODE_*</code> env entry for each setting in <code>settings.toml</code>). When the <code>mods</code> setting is on, also registers the <a href="../../companion-mod/">companion mod</a> folder in the <code>CLAUDE_CODE_PLUGIN_DIRS</code> env entry. User-set keys are preserved verbatim. The write is atomic (tempfile + rename).</li>
-<li>Writes the install record.</li>
+<li>Writes the install record, with <code>installed_sha</code> set to the source <code>HEAD</code> when it is a git checkout.</li>
 </ol>
 <p><strong>Examples</strong></p>
 <div class="language-bash highlight"><pre><span></span><code><span id="__span-2-1"><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a><span class="c1"># Standard install from a local clone:</span>
@@ -3006,7 +3013,7 @@ you care about in a clone on a branch.</p>
 <tr>
 <td><code>--force</code></td>
 <td>off</td>
-<td>Reinstall even when the source <code>HEAD</code> did not move — e.g. to rebuild uncommitted working-tree edits on a dev checkout.</td>
+<td>Reinstall even when the installed commit matches <code>HEAD</code> — e.g. to rebuild uncommitted working-tree edits on a dev checkout.</td>
 </tr>
 <tr>
 <td><code>--claude-dir &lt;path&gt;</code></td>
@@ -3027,10 +3034,11 @@ you care about in a clone on a branch.</p>
 <li>detached HEAD → <code>git checkout --force &lt;latest v* tag&gt;</code>, discarding local edits to tracked files. Aborts if there are no tags and no <code>--ref</code>.</li>
 </ul>
 </li>
-<li>If <code>HEAD</code> moved during step 5 (or <code>--force</code> was given): <code>uv tool install &lt;source&gt;[&lt;extra&gt;] --force --reinstall-package mait-code --python 3.13</code>. <code>--reinstall-package mait-code</code> forces a rebuild of just the local source — whose version does not bump between commits — while leaving unchanged third-party deps in place. The <code>[bedrock]</code> extra is applied when <code>embedding-provider</code> (step 3) is <code>bedrock</code>. If <code>HEAD</code> did not move and <code>--force</code> was not given, this step is skipped.</li>
+<li>If the record's <code>installed_sha</code> isn't the new <code>HEAD</code> (or <code>--force</code> was given): <code>uv tool install &lt;source&gt;[&lt;extra&gt;] --force --reinstall-package mait-code --python 3.13</code>. <code>--reinstall-package mait-code</code> forces a rebuild of just the local source — whose version does not bump between commits — while leaving unchanged third-party deps in place. The <code>[bedrock]</code> extra is applied when <code>embedding-provider</code> (step 3) is <code>bedrock</code>. uv runs from the source dir. On success the record's <code>installed_sha</code> is set to <code>HEAD</code>; on failure it keeps the old value, so the next update retries. If the installed commit already matches and <code>--force</code> was not given, this step is skipped.</li>
+<li>If step 6 reinstalled, the rest runs in the newly installed binary (<code>mait-code update --finish</code>, a hidden option), so a release that changes steps 8 to 10 applies in the same update. If uv can't name that binary, or it predates <code>--finish</code>, they run in the current process.</li>
 <li>Re-runs the symlink and settings-merge steps from <code>install</code> (picks up new skills, settings.json changes): every key set in <code>settings.toml</code> is mirrored into <code>settings.json</code> as its <code>MAIT_CODE_*</code> env entry, and the mod's <code>CLAUDE_CODE_PLUGIN_DIRS</code> entry is added or removed to match the <code>mods</code> setting. These run even when the reinstall is skipped.</li>
-<li>Syncs the identity templates, as <code>install</code> step 3 does — creating any the install predates and upgrading untouched copies of older ones. This runs the code loaded when the command started, so a template change shipped in the release being installed lands on the <em>next</em> update.</li>
-<li>Rewrites the install record with a fresh <code>updated_at</code>, preserving <code>first_installed_at</code>.</li>
+<li>Syncs the identity templates, as <code>install</code> step 3 does — creating any the install predates and upgrading untouched copies of older ones.</li>
+<li>Rewrites the install record with a fresh <code>updated_at</code>, preserving <code>first_installed_at</code> and <code>installed_sha</code>.</li>
 </ol>
 <p><strong>Examples</strong></p>
 <div class="language-bash highlight"><pre><span></span><code><span id="__span-4-1"><a id="__codelineno-4-1" name="__codelineno-4-1" href="#__codelineno-4-1"></a><span class="c1"># Standard update — fetch, advance to latest tag (or fast-forward</span>
@@ -3714,6 +3722,10 @@ full tables for the board, the Initiatives view and the card detail screen.</p>
 <tr>
 <td><code>p</code> / <code>/</code></td>
 <td>Filter by project / search cards by title</td>
+</tr>
+<tr>
+<td><code>#</code></td>
+<td>Go to a card by number (opens it)</td>
 </tr>
 <tr>
 <td><code>v</code> / <code>d</code> / <code>a</code></td>
