@@ -65,8 +65,11 @@ jobs:
       - run: uv sync --locked
       - name: Export locked requirements
         run: uv export --locked --no-emit-project --no-hashes --format requirements-txt > requirements.audit.txt
+      # CVE-2026-137940: pillow's ImageMath can crash on a crafted image. No fixed
+      # release exists. pillow arrives only through fastembed, which never calls
+      # ImageMath.
       - name: Audit dependencies
-        run: uv run --with pip-audit pip-audit --strict --requirement requirements.audit.txt
+        run: uv run --with pip-audit pip-audit --strict --ignore-vuln CVE-2026-137940 --requirement requirements.audit.txt
 
   # The optional Claude Code mod (mods/mait-companion). The mods API is early
   # access, so this job reports without gating merges; the CLI is pinned to the
